@@ -2441,12 +2441,12 @@ function ecraVotacoes(alvo, modo) {
           <button class="botao pequeno perigo" data-apagar-s="${s.id}">Apagar</button>
         </div></div>`).join('') : '<p class="suave">Ainda não há sondagens deste tipo.</p>'}`,
       modo === 'fotos' ? '<button class="botao pequeno principal" data-nova-fotos>📸 Nova sondagem com fotos</button>' : '<button class="botao pequeno principal" data-nova>＋ Nova sondagem</button>');
-    // Estado da votação de cada jogo: aberta (6 horas a contar do fim do jogo) ou terminada por um administrador.
-    const hdjAberta = j => !j.fechado && j.aberto && Date.now() < new Date(j.aberto).getTime() + 6 * 3600e3;
+    // Estado da votação de cada jogo: aberta até 4 horas depois do início do jogo (abre no fim, cerca de 2 horas depois do início) ou terminada por um administrador.
+    const hdjAberta = j => !j.fechado && j.aberto && Date.now() < new Date(j.aberto).getTime() + 2 * 3600e3;
     const hdjEstado = j => j.fechado
       ? `<span class="pilula">Terminada ${esc(dataCurta(j.fechado))}${j.por ? ' por ' + esc(j.por) : ''}</span>`
-      : hdjAberta(j) ? '<span class="pilula ok">Aberta · a decorrer na app</span>' : '<span class="pilula">Terminada (6 horas)</span>';
-    if (modo === 'mvp') html += cartao('Homem do jogo (MVP)', `<p class="suave">Automático: quando o jogo da equipa principal acaba, a votação abre na app (no Início e no ecrã do jogo) e fecha sozinha 6 horas depois do jogo. Se estás a fazer o direto, podes <b>terminá-la já</b> com o botão abaixo: a app deixa de aceitar votos e mostra logo o pódio com os 3 mais votados, com percentagem e número de votos. O resultado fica 48 horas no Início (cada pessoa pode tirá-lo com o X) e para sempre na ficha do jogo.</p>
+      : hdjAberta(j) ? '<span class="pilula ok">Aberta · a decorrer na app</span>' : '<span class="pilula">Terminada (4 horas após o início)</span>';
+    if (modo === 'mvp') html += cartao('Homem do jogo (MVP)', `<p class="suave">Automático: quando o jogo da equipa principal acaba, a votação abre na app (no Início e no ecrã do jogo) e fecha sozinha 4 horas depois do início do jogo. Se estás a fazer o direto, podes <b>terminá-la já</b> com o botão abaixo: a app deixa de aceitar votos e mostra logo o pódio com os 3 mais votados, com percentagem e número de votos. O resultado fica 48 horas no Início (cada pessoa pode tirá-lo com o X) e para sempre na ficha do jogo.</p>
       ${hdj.length ? hdj.map(j => `<div class="sondagem">
           <div class="linha-acoes" style="justify-content:space-between"><b>${esc(j.titulo || j.jogo)}</b> ${hdjEstado(j)}</div>
           <div class="mini">${numero(j.total)} ${j.total == 1 ? 'votante' : 'votantes'}${j.ultimo ? ` · último registo ${esc(dataCurta(j.ultimo))}` : ''}</div>
