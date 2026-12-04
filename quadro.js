@@ -993,7 +993,7 @@ function desenharEditorQuadro(alvo) {
   const tile = (f, t) => botaoF(f, t);
   const abrirF = (id, t) => { const [ic, tx] = partir(t); return `<button class="botao qb-abre ${folha === id ? 'ativo' : ''}" data-folha="${id}" title="${tx}"><span class="qb-ic">${ic}</span><span class="tx">${tx}</span></button>`; };
   const jogosGrelha = (ULTIMOS.lista || []).slice(0, 10).map(j => `<button class="qb-jogo-btn ${String((q.estado.jogo && q.estado.jogo.id) || '') === String(j.id) ? 'ativo' : ''}" data-jogo="${esc(j.id)}">
-      <b>${esc(dataCurtaJogo(j.data))}</b> ${j.casa ? 'vs' : 'em'} ${esc(j.adversario)} <i>${esc(j.golosN)}-${esc(j.golosA)}</i></button>`).join('') || '<span class="suave">A carregar os jogos…</span>';
+      <b>${esc(dataCurtaJogo(j.data))}</b> ${j.casa ? 'vs' : 'em'} ${esc(j.adversario)} <i>${esc(j.golosN)}-${esc(j.golosA)}</i></button>`).join('') || `<span class="suave">${ULTIMOS.falhou ? 'Não foi possível carregar os jogos.' : 'A carregar os jogos…'}</span>`;
   const folhas = {
     taticas: ['🎯 Táticas', `<div class="qb-sec"><b>🔴 Benfica</b><div class="qb-grelha q4">${formacoes('v')}</div></div>
       <div class="qb-sec"><b>⚪ Adversário</b><div class="qb-grelha q4">${formacoes('b')}</div></div>`],
@@ -1079,6 +1079,58 @@ function desenharEditorQuadro(alvo) {
   $$('[data-f]', alvo).forEach(b => b.addEventListener('click', () => {
     delete alvo.dataset.selecao;
     alvo.dataset.ferramenta = b.dataset.f;
+    desenharEditorQuadro(alvo);
+  }));
+  $$('[data-aba]', alvo).forEach(b => b.addEventListener('click', () => {
+    alvo.dataset.aba = b.dataset.aba;
+    desenharEditorQuadro(alvo);
+  }));
+  $$('[data-folha]', alvo).forEach(b => b.addEventListener('click', () => {
+    alvo.dataset.folha = alvo.dataset.folha === b.dataset.folha ? '' : b.dataset.folha;
+    desenharEditorQuadro(alvo);
+  }));
+  $$('[data-folha-x]', alvo).forEach(b => b.addEventListener('click', () => {
+    delete alvo.dataset.folha;
+    desenharEditorQuadro(alvo);
+  }));
+  const fundoFolha = $('[data-folha-fundo]', alvo);
+  if (fundoFolha) fundoFolha.addEventListener('click', ev => {
+    if (ev.target === fundoFolha) { delete alvo.dataset.folha; desenharEditorQuadro(alvo); }
+  });
+  $$('[data-menu-toggle]', alvo).forEach(b => b.addEventListener('click', () => {
+    QUADRO_SEM_PAINEL = !QUADRO_SEM_PAINEL;
+    desenharEditorQuadro(alvo);
+  }));
+  $$('[data-palco-toggle]', alvo).forEach(b => b.addEventListener('click', () => {
+    QUADRO_PALCO = QUADRO_PALCO === false ? true : false;
+    delete alvo.dataset.folha;
+    desenharEditorQuadro(alvo);
+  }));
+  $$('[data-cheio]', alvo).forEach(b => b.addEventListener('click', () => {
+    modoCheio(alvo, !QUADRO_CHEIO);
+  }));
+  $$('[data-fs-entrar]', alvo).forEach(b => b.addEventListener('click', () => {
+    QUADRO_FS = true;
+    modoCheio(alvo, true);
+  }));
+  $$('[data-fs-sair]', alvo).forEach(b => b.addEventListener('click', () => {
+    QUADRO_FS = false;
+    modoCheio(alvo, false);
+  }));
+  $$('[data-onze-novo]', alvo).forEach(b => b.addEventListener('click', () => {
+    if (!QUADRO_SUGERIDO) return;
+    const d = QUADRO_SUGERIDO;
+    QUADRO_SUGERIDO = null;
+    aplicarJogo(d);
+    aviso('Onze atualizado: ' + d.jogo.nome + '.');
+  }));
+  $$('[data-tempo-toggle]', alvo).forEach(b => b.addEventListener('click', () => {
+    const aberto = QUADRO_TEMPO == null ? !cheio : !!QUADRO_TEMPO;
+    QUADRO_TEMPO = !aberto;
+    desenharEditorQuadro(alvo);
+  }));
+  $$('[data-tempo-fechar]', alvo).forEach(b => b.addEventListener('click', () => {
+    QUADRO_TEMPO = false;
     desenharEditorQuadro(alvo);
   }));
   $('[data-titulo]', alvo).addEventListener('change', ev => { q.titulo = ev.target.value.trim(); guardarQuadroEmBreve(); });
@@ -1323,11 +1375,11 @@ function desenharEditorQuadro(alvo) {
   // Ratos e dedos no relvado.
   // Enquanto se grava uma jogada, cada movimento fica registado com o seu instante.
   const amostra = (i, x, y) => {
-    const g = QUADRO_GRAV; if (!g || g.amostras.length > 6000) return;
+    const g = QUADRO_GRAV; if (!g || g.amostras.length >= 450) return;
     const agora = performance.now();
     if (g.t0 == null) g.t0 = agora;
     const t = Math.round(agora - g.t0), ult = g.amostras[g.amostras.length - 1];
-    if (ult && ult[1] === i && t - ult[0] < 20) return;
+    if (ult && ult[1] === i && t - ult[0] < 60) return;
     g.amostras.push([t, i, Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
   };
   let arrastar = null;   // { i } ponto a mover | { nova: {t,x1,y1,x2,y2} } risco a desenhar
@@ -1557,7 +1609,7 @@ async function novaSondagemFotos() {
     });
     aviso(TESTE ? 'Sondagem publicada.' : 'Sondagem enviada. Falta a aprovação de outro administrador.');
   } catch (e) { aviso(e.message, true); } finally { carregar(false); }
-  if (ECRAS_ATIVO === 'votacoes') redesenhar();
+  if (ECRAS_ATIVO === 'sondagens' || ECRAS_ATIVO === 'votacoes') redesenhar();
 }
 
 /** Lista de jogadores com foto para escolher (pesquisa, equipa principal / feminino, e "outro nome"). */
@@ -1907,8 +1959,8 @@ async function montarQuadro(sum, jogo, soBenfica) {
   const dataTxt = new Date(jogo.data).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' });
   const titulo = `${(eu.team || {}).shortDisplayName || 'Benfica'} ${g(eu)}-${g(ele)} ${(ele.team || {}).shortDisplayName || ''} · ${dataTxt}`
     .replace(/\s+/g, ' ').trim().slice(0, 80);
-  const resumo = `<b>${esc(jogo.nome || titulo)}</b> (${esc(dataTxt)}). Formações: ${(benfica.team || {}).displayName} ${esc(benfica.formation || '—')}` +
-    (rival ? ` · ${esc(rival.team.displayName)} ${esc(rival.formation || '—')}` : '') +
+  const resumo = `<b>${esc(jogo.nome || titulo)}</b> (${esc(dataTxt)}). Formações: ${esc((benfica.team || {}).displayName || 'Benfica')} ${esc(benfica.formation || '—')}` +
+    (rival ? ` · ${esc((rival.team || {}).displayName || '')} ${esc(rival.formation || '—')}` : '') +
     `. <b>${pontos.length}</b> jogadores no campo` +
     (eventos.length ? ` e ${eventos.length} acontecimentos (substituições/expulsões)` : '') + '.';
   return {

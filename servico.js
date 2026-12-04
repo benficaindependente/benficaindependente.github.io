@@ -3,7 +3,7 @@
    Usa o seu próprio nome de cache, para não mexer na cache da plataforma antiga. Nunca guarda pedidos ao GitHub. */
 'use strict';
 
-const CACHE = 'bi-estudio-v24';
+const CACHE = 'bi-estudio-v23';
 const FICHEIROS = ['./index.html', './privacidade.html', './estilos.css', './app.js', './quadro.js', './participacao.js', './participantes.js', './estilo.js', './jogadores.json',
   './fontes/inter-latin.woff2', './fontes/inter-latin-ext.woff2', './icone.svg', './icone-192.png', './icone-512.png', './manifest.webmanifest'];
 
@@ -24,9 +24,15 @@ self.addEventListener('fetch', ev => {
   if (ev.request.method !== 'GET' || url.origin !== location.origin) return;
   ev.respondWith(
     fetch(ev.request, { cache: 'no-store' }).then(resposta => {
-      const copia = resposta.clone();
-      caches.open(CACHE).then(c => c.put(ev.request, copia));
+      if (resposta && resposta.ok) {
+        const copia = resposta.clone();
+        caches.open(CACHE).then(c => c.put(ev.request, copia));
+      }
       return resposta;
-    }).catch(() => caches.match(ev.request).then(g => g || caches.match('./index.html')))
+    }).catch(() => caches.match(ev.request, { ignoreSearch: true }).then(g => {
+      if (g) return g;
+      if (ev.request.mode === 'navigate') return caches.match('./index.html');
+      return new Response('', { status: 504 });
+    }))
   );
 });

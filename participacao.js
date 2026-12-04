@@ -152,7 +152,7 @@ function cartaoQuiz(perguntas, cfg) {
       <div class="linha-acoes" style="justify-content:space-between"><b>Quando sai</b>
         <span class="pilula ${modo === 'auto' ? 'ok' : ''}">${modo === 'auto' ? 'Automático' : 'Só quando eu mandar'}</span></div>
       <div class="mini">${modo === 'auto'
-        ? `Sai <b>${Number(cfg.porSemana) || 2}</b> ${Number(cfg.porSemana) === 1 ? 'vez' : 'vezes'} por semana, às <b>${esc(cfg.hora || '10:00')}</b>. Próximo envio: <b>${esc(dataCurta(proximo.toISOString()))}</b>.`
+        ? `Sai <b>${Number(cfg.porSemana) || 2}</b> ${Number(cfg.porSemana) === 1 ? 'vez' : 'vezes'} por semana, às <b>${esc(cfg.hora || '10:00')}</b>. Próximo envio: <b>${proximo ? esc(dataCurta(proximo.toISOString())) : '—'}</b>.`
         : 'Nada sai sozinho: só sai o que tiver data marcada em baixo. Podes “Enviar agora” ou “Planear data”.'}</div>
       <div class="linha-acoes">
         <button class="botao pequeno ${modo === 'auto' ? 'principal' : ''}" data-quiz-modo="auto">Automático</button>

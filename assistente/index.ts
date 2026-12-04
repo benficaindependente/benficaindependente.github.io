@@ -216,8 +216,6 @@ async function aprovacoesEmVigor(): Promise<number> {
 // ------------------------------------------------------------ Gemini
 
 let modelos: string[] | null = null;
-/** O que aconteceu na última pergunta (para os registos; nunca inclui a chave). */
-let tentativas: string[] = [];
 
 /**
  * Escolhe sozinho os modelos (os nomes mudam com o tempo). Só "flash-lite" (regra do BI):
@@ -245,8 +243,9 @@ async function escolherModelos(): Promise<string[]> {
 
 type Turno = { role: "user" | "model"; parts: { text: string }[] };
 
-async function perguntar(sistema: string, turnos: Turno[]): Promise<string | null> {
-  tentativas = [];
+async function perguntar(sistema: string, turnos: Turno[]): Promise<{ texto: string | null; tentativas: string[] }> {
+  const tentativas: string[] = [];
+  if (!turnos.length) return { texto: null, tentativas };
   const fim = Date.now() + 60_000;   // nunca mais de um minuto no total
   for (const modelo of await escolherModelos()) {
     const resta = fim - Date.now();
@@ -265,10 +264,10 @@ async function perguntar(sistema: string, turnos: Turno[]): Promise<string | nul
       if (!r.ok) continue;                                   // 429 sem pedidos grátis / 503 ocupado: modelo seguinte
       const d = await r.json();
       const texto = (d.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("").trim();
-      if (texto) return texto;
+      if (texto) return { texto, tentativas };
     } catch (e) { tentativas.push(`${modelo}: ${e instanceof Error ? e.name : "erro"}`); }
   }
-  return null;
+  return { texto: null, tentativas };
 }
 
 /** Junta mensagens seguidas do mesmo lado e garante que começa no utilizador. */
@@ -294,7 +293,8 @@ async function adepto(id: string, token: string) {
   if (c.limite) return resposta({ limite: true });
   const msgs = (c.mensagens ?? []) as { autor: string; nome: string; texto: string }[];
   const ultima = [...msgs].reverse().find((m) => m.autor === "adepto")?.texto ?? "";
-  let texto: string | null;
+  let texto: string | null = null;
+  let tentativas: string[] = [];
   let rival = false;
   if (falaDeRivais(ultima)) {
     texto = SEM_RIVAIS;
@@ -305,8 +305,15 @@ async function adepto(id: string, token: string) {
       role: m.autor === "adepto" ? "user" : "model",
       parts: [{ text: m.autor === "gestor" ? `[Resposta de ${m.nome || "um gestor"} do BI] ${m.texto}` : m.texto }],
     } as Turno)));
-    texto = await perguntar(regrasAdepto(c.gestores ?? [], await contextoDoDia()), turnos);
-    if (texto && falaDeRivais(texto)) { texto = SEM_RIVAIS; rival = true; }
+    if (!turnos.length) {
+      texto = SEM_RIVAIS;
+      rival = true;
+    } else {
+      const res = await perguntar(regrasAdepto(c.gestores ?? [], await contextoDoDia()), turnos);
+      texto = res.texto;
+      tentativas = res.tentativas;
+      if (texto && falaDeRivais(texto)) { texto = SEM_RIVAIS; rival = true; }
+    }
   }
   if (!texto) { console.log("sem resposta:", tentativas.join(" | ")); return resposta({ erro: "sem resposta" }, 503); }
   await gravarResposta(id, token, texto);
@@ -322,8 +329,10 @@ async function gestor(gh: string, mensagens: { eu: boolean; texto: string }[], s
   if (falaDeRivais(ultima)) return resposta({ texto: SEM_RIVAIS, rival: true });
   const turnos = arrumar(lista.filter((m) => !falaDeRivais(m.texto))
     .map((m) => ({ role: m.eu ? "user" : "model", parts: [{ text: m.texto }] } as Turno)));
-  let texto = await perguntar(regrasGestor(await aprovacoesEmVigor()), turnos);
-  if (!texto) { console.log("sem resposta:", tentativas.join(" | ")); return resposta({ erro: "sem resposta" }, 503); }
+  if (!turnos.length) return resposta({ texto: SEM_RIVAIS, rival: true });
+  const res = await perguntar(regrasGestor(await aprovacoesEmVigor()), turnos);
+  let texto = res.texto;
+  if (!texto) { console.log("sem resposta:", res.tentativas.join(" | ")); return resposta({ erro: "sem resposta" }, 503); }
   if (falaDeRivais(texto)) texto = SEM_RIVAIS;
   return resposta({ texto });
 }
@@ -335,10 +344,11 @@ Deno.serve(async (req) => {
   try {
     const b = await req.json();
     if (b.modo === "adepto" && b.id && b.token) return await adepto(String(b.id), String(b.token));
-    if (b.modo === "gestor" && b.gh) {
+    const a = req.headers.get("authorization") ?? "";
+    const sessao = /^Bearer eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(a) ? a : "";
+    if (b.modo === "gestor" && (b.gh || sessao)) {
       // Só reencaminha sessões de utilizador (começam por "eyJ"); a chave pública não é uma sessão.
-      const a = req.headers.get("authorization") ?? "";
-      return await gestor(String(b.gh), b.mensagens, /^Bearer eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(a) ? a : "");
+      return await gestor(String(b.gh ?? ""), b.mensagens, sessao);
     }
     return resposta({ erro: "pedido inválido" }, 400);
   } catch (e) {

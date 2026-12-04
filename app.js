@@ -289,10 +289,19 @@ function guardarSessaoEmail(j, email) {
   CFG = Object.assign(CFG, { token: j.access_token, refresh: j.refresh_token, expira: Date.now() + (Number(j.expires_in) || 3600) * 1000, email: email || CFG.email, modo: 'email' });
   guardarConfig();
 }
+let _renovarPromise = null;
 async function renovarSessao() {
   if (CFG.modo !== 'email' || Date.now() < (CFG.expira || 0) - 60000) return;
-  const j = await authPedido('/token?grant_type=refresh_token', { refresh_token: CFG.refresh });
-  guardarSessaoEmail(j, CFG.email);
+  if (_renovarPromise) return _renovarPromise;
+  _renovarPromise = (async () => {
+    try {
+      const j = await authPedido('/token?grant_type=refresh_token', { refresh_token: CFG.refresh });
+      guardarSessaoEmail(j, CFG.email);
+    } finally {
+      _renovarPromise = null;
+    }
+  })();
+  return _renovarPromise;
 }
 /** Depois de ter sessão: confirma na lista de administradores e abre a plataforma. */
 async function concluirEntradaEmail() {
@@ -1589,6 +1598,7 @@ function ecraPainel(alvo) {
 const ALIAS_ECRAS = { anuncios: 'banner', votacoes: 'sondagens', participacao: 'perguntas', participantes: 'a_resumo', ativos: 'a_rankings' };
 function irPara(ecra) {
   ecra = ALIAS_ECRAS[ecra] || ecra;
+  if (ECRAS_ATIVO === 'quadro' && ecra !== 'quadro' && typeof pararJogada === 'function') pararJogada();
   ECRAS_ATIVO = ecra;
   document.body.dataset.ecra = ecra;
   CONVERSA_ABERTA = null;
@@ -2441,12 +2451,12 @@ function ecraVotacoes(alvo, modo) {
           <button class="botao pequeno perigo" data-apagar-s="${s.id}">Apagar</button>
         </div></div>`).join('') : '<p class="suave">Ainda não há sondagens deste tipo.</p>'}`,
       modo === 'fotos' ? '<button class="botao pequeno principal" data-nova-fotos>📸 Nova sondagem com fotos</button>' : '<button class="botao pequeno principal" data-nova>＋ Nova sondagem</button>');
-    // Estado da votação de cada jogo: aberta até 4 horas depois do início do jogo (abre no fim, cerca de 2 horas depois do início) ou terminada por um administrador.
-    const hdjAberta = j => !j.fechado && j.aberto && Date.now() < new Date(j.aberto).getTime() + 2 * 3600e3;
+    // Estado da votação de cada jogo: aberta (24 horas a contar do fim do jogo) ou terminada por um administrador.
+    const hdjAberta = j => !j.fechado && j.aberto && Date.now() < new Date(j.aberto).getTime() + 24 * 3600e3;
     const hdjEstado = j => j.fechado
       ? `<span class="pilula">Terminada ${esc(dataCurta(j.fechado))}${j.por ? ' por ' + esc(j.por) : ''}</span>`
-      : hdjAberta(j) ? '<span class="pilula ok">Aberta · a decorrer na app</span>' : '<span class="pilula">Terminada (4 horas após o início)</span>';
-    if (modo === 'mvp') html += cartao('Homem do jogo (MVP)', `<p class="suave">Automático: quando o jogo da equipa principal acaba, a votação abre na app (no Início e no ecrã do jogo) e fecha sozinha 4 horas depois do início do jogo. Se estás a fazer o direto, podes <b>terminá-la já</b> com o botão abaixo: a app deixa de aceitar votos e mostra logo o pódio com os 3 mais votados, com percentagem e número de votos. O resultado fica 48 horas no Início (cada pessoa pode tirá-lo com o X) e para sempre na ficha do jogo.</p>
+      : hdjAberta(j) ? '<span class="pilula ok">Aberta · a decorrer na app</span>' : '<span class="pilula">Terminada (24 horas)</span>';
+    if (modo === 'mvp') html += cartao('Homem do jogo (MVP)', `<p class="suave">Automático: quando o jogo da equipa principal acaba, a votação abre na app (no Início e no ecrã do jogo) e fecha sozinha ao fim de 24 horas. Se estás a fazer o direto, podes <b>terminá-la já</b> com o botão abaixo: a app deixa de aceitar votos e mostra logo o pódio com os 3 mais votados, com percentagem e número de votos. O resultado fica 1 hora no Início e depois só na ficha do jogo.</p>
       ${hdj.length ? hdj.map(j => `<div class="sondagem">
           <div class="linha-acoes" style="justify-content:space-between"><b>${esc(j.titulo || j.jogo)}</b> ${hdjEstado(j)}</div>
           <div class="mini">${numero(j.total)} ${j.total == 1 ? 'votante' : 'votantes'}${j.ultimo ? ` · último registo ${esc(dataCurta(j.ultimo))}` : ''}</div>
@@ -3160,6 +3170,14 @@ async function recarregar(nomes) {
 }
 
 async function abrirApp() {
+  if (CFG.modo === 'email') {
+    try { await renovarSessao(); }
+    catch (e) {
+      CFG = Object.assign(CFG, { token: '', refresh: '', expira: 0, login: '' });
+      guardarConfig();
+      throw new Error('A tua sessão expirou. Volta a entrar.');
+    }
+  }
   await carregarDados();
   $('#ecra-entrar').classList.add('escondido');
   $('#app').classList.remove('escondido');
