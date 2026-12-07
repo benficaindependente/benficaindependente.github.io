@@ -209,9 +209,12 @@ async function abaImpacto(alvo) {
   Object.keys(TIPOS).forEach(t => (ler(t) || []).forEach(x => { nomes[x.id] = TIPOS[t].titulo(x) || '(sem título)'; tipos[x.id] = { notificacoes: 'Aviso', destaques: 'Destaque', anuncios: 'Anúncio', publicacoes: 'Publicação', noticias: 'Notícia' }[t] || t; }));
   nomes.patreon = 'Patreon (barra por cima do menu)'; tipos.patreon = 'Patreon';
   (quiz || []).forEach(q => { nomes['quiz:' + q.id] = q.pergunta; tipos['quiz:' + q.id] = 'Quiz'; });
+  const diretoIds = [...new Set(linhas.map(l => l.peca).filter(id => id.startsWith('direto:')).map(id => id.slice(7)))];
+  const titulosDiretos = typeof resolverTitulosVideos === 'function' ? await resolverTitulosVideos(diretoIds) : {};
   const pecas = [...new Set(linhas.map(l => l.peca))].map(id => {
     const s = somar(linhas, id), quizP = id.startsWith('quiz:'), diretoP = id.startsWith('direto:');
-    return { id, s, nome: nomes[id] || (diretoP ? 'Direto ' + id.slice(7) : id), tipo: tipos[id] || (diretoP ? 'Direto' : quizP ? 'Quiz' : 'Outro'), quiz: quizP, direto: diretoP };
+    const dirId = diretoP ? id.slice(7) : '';
+    return { id, s, nome: nomes[id] || (diretoP ? (titulosDiretos[dirId] || ('Direto ' + dirId)) : id), tipo: tipos[id] || (diretoP ? 'Direto' : quizP ? 'Quiz' : 'Outro'), quiz: quizP, direto: diretoP };
   }).sort((a, b) => b.s.imp - a.s.imp);
 
   // Efeito nas aberturas: dia do evento contra a média dos 7 dias anteriores.

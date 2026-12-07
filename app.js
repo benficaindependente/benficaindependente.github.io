@@ -2545,6 +2545,60 @@ function ecraVotacoes(alvo, modo) {
 /* --------------------------- Estatísticas da app (anónimas) --------------------------- */
 let USO_DIAS = 30;
 let DIRETOS_DIAS = 90;
+let USO_HORA_MODO = 'semana'; // 'hoje' | 'ontem' | 'semana' | 'mes' | 'ano' | 'dia'
+let USO_HORA_DIA = '';
+const VIDEOS_TITULOS_CACHE = {};
+
+async function resolverTitulosVideos(ids) {
+  const faltam = [...new Set((ids || []).filter(Boolean))].filter(id => !VIDEOS_TITULOS_CACHE[id]);
+  if (!faltam.length) return VIDEOS_TITULOS_CACHE;
+  // 1) live.json do repositório de dados
+  try {
+    const live = await lerFicheiroPublico('data/live.json');
+    if (live && live.id && live.titulo) VIDEOS_TITULOS_CACHE[live.id] = live.titulo;
+  } catch (e) { /* ignora */ }
+  // 2) Feed público do YouTube (últimos 15 vídeos/diretos)
+  if (faltam.some(id => !VIDEOS_TITULOS_CACHE[id])) {
+    try {
+      const itens = await progFeed(PROG_FEED_YOUTUBE);
+      itens.forEach(it => {
+        const m = String(it.link || '').match(/[?&]v=([^&]+)|youtu\.be\/([^?&]+)/);
+        const vid = m && (m[1] || m[2]);
+        if (vid && it.title) VIDEOS_TITULOS_CACHE[vid] = it.title;
+      });
+    } catch (e) { /* ignora */ }
+  }
+  // 3) oEmbed público (noembed.com) para IDs mais antigos (máx. 15 por chamada)
+  const restantes = faltam.filter(id => !VIDEOS_TITULOS_CACHE[id]).slice(0, 15);
+  await Promise.all(restantes.map(async id => {
+    try {
+      const r = await fetch('https://noembed.com/embed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id));
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j.title) VIDEOS_TITULOS_CACHE[id] = j.title;
+      }
+    } catch (e) { /* ignora */ }
+  }));
+  // 4) Fallback com nome do programa em data/videos.json
+  if (faltam.some(id => !VIDEOS_TITULOS_CACHE[id])) {
+    try {
+      const vmap = await lerFicheiroPublico('data/videos.json');
+      if (vmap && typeof vmap === 'object') {
+        faltam.forEach(id => {
+          if (!VIDEOS_TITULOS_CACHE[id] && vmap[id]) VIDEOS_TITULOS_CACHE[id] = String(vmap[id]);
+        });
+      }
+    } catch (e) { /* ignora */ }
+  }
+  return VIDEOS_TITULOS_CACHE;
+}
+
+async function lerFicheiroPublico(caminho) {
+  const url = `https://raw.githubusercontent.com/${CFG.owner}/${CFG.repo}/main/${caminho}?t=${Date.now()}`;
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
 
 function ligarVerHoras(alvo) {
   $$('[data-uso-dia]', alvo).forEach(b => b.addEventListener('click', () => {
@@ -2558,6 +2612,7 @@ function ligarVerHoras(alvo) {
 function ecraEstatisticasApp(alvo) {
   comAbas(alvo, 'uso', [
     { id: 'geral', nome: 'Resumo e rankings', icone: 'chart', desenhar: usoGeral },
+    { id: 'programas', nome: 'Programas (total)', icone: 'star', desenhar: usoProgramasAcumulado },
     { id: 'calendario', nome: 'Calendário (dias e horas)', icone: 'calendar', desenhar: abaCalendario },
     { id: 'diretos', nome: 'Diretos', icone: 'live', desenhar: usoDiretos }
   ]);
@@ -2570,13 +2625,18 @@ function usoGeral(alvo) {
   }
   alvo.innerHTML = cartao('Estatísticas da app', '<p class="suave">A carregar…</p>');
   (async () => {
-    let todas, part;
+    let todas, part, mapaDia = null;
+    if (!USO_HORA_DIA) USO_HORA_DIA = diaISO(new Date());
     try {
       carregar(true);
-      [todas, part] = await Promise.all([
+      const pedidos = [
         lerTodasEstatisticas(USO_DIAS),
         lerParticipantes().catch(() => null)
-      ]);
+      ];
+      if (USO_HORA_MODO === 'dia' && USO_HORA_DIA) {
+        pedidos.push(lerAcessosPeriodo(USO_HORA_DIA, USO_HORA_DIA).catch(() => null));
+      }
+      [todas, part, mapaDia] = await Promise.all(pedidos);
     } catch (e) { alvo.innerHTML = cartao('Estatísticas da app', `<p class="erro">${esc(e.message)}</p>`); return; }
     finally { carregar(false); }
 
@@ -2610,11 +2670,13 @@ function usoGeral(alvo) {
       return isNaN(d) ? '' : NOMES_DIA[d.getDay()];
     };
 
-    // Horas com mais aberturas (do resumo de participantes)
-    const chaveHora = USO_DIAS <= 7 ? 'semana' : USO_DIAS <= 30 ? 'mes' : 'ano';
-    const valsHora = (((part && part.horas) || {})[chaveHora] || Array(24).fill(0)).map(Number);
+    // Horas com mais aberturas (por dia escolhido, Hoje, Ontem, 7d, 30d ou 12m)
+    const valsHora = (USO_HORA_MODO === 'dia'
+      ? ((mapaDia && mapaDia[USO_HORA_DIA]) || Array(24).fill(0))
+      : (((part && part.horas) || {})[USO_HORA_MODO] || Array(24).fill(0))).map(Number);
     const totalHoras = valsHora.reduce((a, b) => a + b, 0);
     const topHoras = valsHora.map((v, h) => ({ h, v })).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 8);
+    const nomesHoraModo = { hoje: 'Hoje', ontem: 'Ontem', semana: '7 dias', mes: '30 dias', ano: '12 meses' };
 
     const tabela = (lista, rot) => lista.length ? `<table class="tabela tabela-numeros"><tr><th>${rot}</th><th class="direita">Vezes</th><th class="direita">Pessoas (soma diária)</th></tr>
       ${lista.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="direita">${numero(v.n)}</td><td class="direita">${numero(v.pessoas)}</td></tr>`).join('')}</table>`
@@ -2632,7 +2694,14 @@ function usoGeral(alvo) {
       </div>
       <p class="suave" style="margin-top:10px">Anónimo: cada telemóvel tem um número aleatório só para contar pessoas diferentes. Não se sabe quem é.</p>`);
     html += cartao('Aberturas por dia', grafico(abrir, USO_DIAS));
-    html += cartao('Aberturas por hora (hora de Portugal)', `${totalHoras ? barrasHoras(valsHora) : '<p class="suave">Ainda sem aberturas por hora neste período.</p>'}
+    html += cartao(`Aberturas por hora (hora de Portugal) — ${USO_HORA_MODO === 'dia' ? dataDia(USO_HORA_DIA) : nomesHoraModo[USO_HORA_MODO]}`, `
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px">
+        ${Object.keys(nomesHoraModo).map(k => `<button type="button" class="botao pequeno ${USO_HORA_MODO === k ? 'principal' : ''}" data-uso-hora="${k}">${nomesHoraModo[k]}</button>`).join('')}
+        <label class="mini" style="display:inline-flex;align-items:center;gap:6px;margin-left:4px">Dia:
+          <input type="date" data-uso-hora-dia value="${esc(USO_HORA_DIA)}" max="${esc(diaISO(new Date()))}" style="padding:4px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.06);color:inherit">
+        </label>
+      </div>
+      ${totalHoras ? barrasHoras(valsHora) : '<p class="suave">Ainda sem aberturas por hora para este filtro.</p>'}
       ${topHoras.length ? `<div class="tabela-rolar" style="margin-top:12px"><table class="tabela tabela-numeros"><tr><th>#</th><th>Hora</th><th class="direita">Aberturas</th><th class="direita">%</th></tr>
         ${topHoras.map((x, i) => `<tr><td><b>${i + 1}</b></td><td><b>${intervaloHora(x.h)}</b></td><td class="direita">${numero(x.v)}</td><td class="direita">${pct(x.v, totalHoras)}</td></tr>`).join('')}
       </table></div>` : ''}`);
@@ -2650,7 +2719,81 @@ function usoGeral(alvo) {
     html += cartao('Programas mais ouvidos', tabela(grupo('prog:').slice(0, 20), 'Programa'));
     alvo.innerHTML = html;
     $$('[data-uso]', alvo).forEach(b => b.addEventListener('click', () => { USO_DIAS = Number(b.dataset.uso); usoGeral(alvo); }));
+    $$('[data-uso-hora]', alvo).forEach(b => b.addEventListener('click', () => { USO_HORA_MODO = b.dataset.usoHora; usoGeral(alvo); }));
+    const inpDia = $('[data-uso-hora-dia]', alvo);
+    if (inpDia) inpDia.addEventListener('change', () => { if (inpDia.value) { USO_HORA_DIA = inpDia.value; USO_HORA_MODO = 'dia'; usoGeral(alvo); } });
     ligarVerHoras(alvo);
+  })();
+}
+
+function usoProgramasAcumulado(alvo) {
+  if (CFG.modo === 'local') {
+    alvo.innerHTML = cartao('Programas mais reproduzidos (total acumulado)', '<p class="suave">Só funciona ao entrar com a tua conta (não no modo de teste).</p>');
+    return;
+  }
+  alvo.innerHTML = cartao('Programas mais reproduzidos (total acumulado)', '<p class="suave">A carregar histórico completo…</p>');
+  (async () => {
+    let todas;
+    try {
+      carregar(true);
+      todas = await lerTodasEstatisticas(0); // p_de = null: histórico completo sem nunca reiniciar
+    } catch (e) { alvo.innerHTML = cartao('Programas mais reproduzidos', `<p class="erro">${esc(e.message)}</p>`); return; }
+    finally { carregar(false); }
+
+    const progsMap = {};
+    const diretosMap = {};
+    let primeiroDia = '';
+    todas.forEach(l => {
+      const dia = String(l.dia || '').slice(0, 10);
+      if (dia && (!primeiroDia || dia < primeiroDia)) primeiroDia = dia;
+      const p = String(l.peca || '');
+      if (p.startsWith('prog:')) {
+        const nome = p.slice(5);
+        const cur = progsMap[nome] = progsMap[nome] || { nome, imp: 0, cli: 0, ultimo: dia };
+        cur.imp += Number(l.impressoes || 0);
+        cur.cli += Number(l.cliques || 0);
+        if (dia > cur.ultimo) cur.ultimo = dia;
+      } else if (p.startsWith('direto:')) {
+        const id = p.slice(7);
+        const cur = diretosMap[id] = diretosMap[id] || { id, imp: 0, cli: 0, dia };
+        cur.imp += Number(l.impressoes || 0);
+        cur.cli += Number(l.cliques || 0);
+        if (dia && dia < cur.dia) cur.dia = dia;
+      }
+    });
+
+    const diretos = Object.values(diretosMap).sort((a, b) => b.imp - a.imp);
+    const titulos = await resolverTitulosVideos(diretos.slice(0, 30).map(d => d.id));
+    const progs = Object.values(progsMap).sort((a, b) => (b.imp + b.cli) - (a.imp + a.cli));
+    const totProgImp = progs.reduce((n, x) => n + x.imp, 0);
+    const totDirImp = diretos.reduce((n, x) => n + x.imp, 0);
+
+    alvo.innerHTML =
+      cartao('Contabilização totalizadora (sem nunca reiniciar)', `
+        <p class="suave">Soma histórica completa guardada na base de dados${primeiroDia ? ` desde <b>${esc(dataDia(primeiroDia))}</b>` : ''}. As contagens totais nunca são apagadas nem reiniciadas.</p>
+        <div class="grelha">
+          ${azulejo(numero(totProgImp), 'Total de reproduções (programas)')}
+          ${azulejo(numero(progs.length), 'Programas distintos')}
+          ${azulejo(numero(totDirImp), 'Total de aberturas em diretos')}
+        </div>`) +
+      cartao('Programas mais clicados / reproduzidos (total acumulado)', progs.length
+        ? `<div class="tabela-rolar"><table class="tabela tabela-numeros">
+            <tr><th>#</th><th>Programa</th><th class="direita">Reproduções</th><th class="direita">%</th><th>Último registo</th></tr>
+            ${progs.map((p, i) => `<tr><td><b>${i + 1}</b></td><td><b>${esc(p.nome)}</b></td>
+              <td class="direita"><b>${numero(p.imp)}</b></td><td class="direita">${pct(p.imp, totProgImp)}</td>
+              <td class="mini">${p.ultimo ? esc(dataDia(p.ultimo)) : '—'}</td></tr>`).join('')}
+          </table></div>`
+        : '<p class="suave">Ainda sem reproduções de programas registadas.</p>') +
+      cartao('Diretos mais abertos (total acumulado com nome)', diretos.length
+        ? `<div class="tabela-rolar"><table class="tabela tabela-numeros">
+            <tr><th>#</th><th>Direto</th><th>Data</th><th class="direita">Aberturas</th></tr>
+            ${diretos.slice(0, 30).map((d, i) => {
+              const nome = titulos[d.id] || d.id;
+              return `<tr><td><b>${i + 1}</b></td><td><b>${esc(nome)}</b>${nome !== d.id ? `<div class="mini">${esc(d.id)}</div>` : ''}</td>
+                <td>${d.dia ? esc(dataDia(d.dia)) : '—'}</td><td class="direita"><b>${numero(d.imp)}</b></td></tr>`;
+            }).join('')}
+          </table></div>`
+        : '<p class="suave">Ainda sem diretos registados.</p>');
   })();
 }
 
@@ -2697,6 +2840,7 @@ function usoDiretos(alvo) {
       if (dia && (!cur.primeiroDia || dia < cur.primeiroDia)) cur.primeiroDia = dia;
     });
     const diretos = Object.values(porDireto).sort((a, b) => b.imp - a.imp);
+    const titulos = await resolverTitulosVideos(diretos.map(d => d.id));
     const totalImp = diretos.reduce((n, x) => n + x.imp, 0);
     const mediaAlc = diretos.length ? Math.round(diretos.reduce((n, x) => n + x.alc, 0) / diretos.length) : 0;
 
@@ -2708,11 +2852,12 @@ function usoDiretos(alvo) {
         ${azulejo(numero(mediaAlc), 'Média de pessoas / direto')}
       </div>
       ${diretos.length ? `<div class="tabela-rolar"><table class="tabela tabela-numeros">
-        <tr><th>#</th><th>Direto (ID)</th><th>Data</th><th class="direita">Aberturas do direto</th><th class="direita">Pessoas</th><th class="direita">Aberturas na app (dia)</th><th class="direita">Impacto no dia</th><th></th></tr>
+        <tr><th>#</th><th>Direto</th><th>Data</th><th class="direita">Aberturas do direto</th><th class="direita">Pessoas</th><th class="direita">Aberturas na app (dia)</th><th class="direita">Impacto no dia</th><th></th></tr>
         ${diretos.map((x, i) => {
           const ef = x.primeiroDia ? efeitoDia(x.primeiroDia) : null;
           const chip = ef == null ? '<span class="pilula">—</span>' : `<span class="pilula ${ef >= 15 ? 'ok' : ef <= -15 ? 'mau' : ''}">${ef > 0 ? '+' : ''}${ef} %</span>`;
-          return `<tr><td><b>${i + 1}</b></td><td><code>${esc(x.id)}</code></td><td>${x.primeiroDia ? esc(dataDia(x.primeiroDia)) : '—'}</td>
+          const nome = titulos[x.id] || x.id;
+          return `<tr><td><b>${i + 1}</b></td><td><b>${esc(nome)}</b>${nome !== x.id ? `<div class="mini">${esc(x.id)}</div>` : ''}</td><td>${x.primeiroDia ? esc(dataDia(x.primeiroDia)) : '—'}</td>
             <td class="direita"><b>${numero(x.imp)}</b></td><td class="direita">${numero(x.alc)}</td>
             <td class="direita">${x.primeiroDia && abDia[x.primeiroDia] != null ? numero(abDia[x.primeiroDia]) : '—'}</td>
             <td class="direita">${chip}</td>
