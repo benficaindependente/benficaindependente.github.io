@@ -128,6 +128,12 @@ async function abaGeral(alvo) {
   const diario = d.diario || [], hojeLinha = diario[diario.length - 1] || { aberturas: 0, dispositivos: 0 };
   const ult30 = diario.slice(-30), media = ult30.length ? Math.round(ult30.reduce((n, x) => n + x.aberturas, 0) / ult30.length) : 0;
   const vers = d.versoes || [], totV = vers.reduce((n, x) => n + Number(x.n), 0);
+  const sem = (d.dia_hora || []).reduce((a, x) => { a[x.dow >= 6 ? 1 : 0] += Number(x.n); return a; }, [0, 0]);
+  const medUteis = Math.round(sem[0] / 5), medFds = Math.round(sem[1] / 2);
+  const diffFds = medUteis ? Math.round(100 * (medFds - medUteis) / medUteis) : 0;
+  const abrPorDisp = hojeLinha.dispositivos ? (hojeLinha.aberturas / hojeLinha.dispositivos).toLocaleString('pt-PT', { maximumFractionDigits: 1 }) : '—';
+  const totFusos = (d.fusos || []).reduce((n, f) => n + Number(f.total), 0);
+  const totPt = (d.fusos || []).filter(f => paisDoFuso(f.fuso) === 'Portugal').reduce((n, f) => n + Number(f.total), 0);
   alvo.innerHTML = (d.exemplo ? '<p class="aviso mau" style="margin:0 0 14px">Modo de teste: os números são de exemplo.</p>' : '') +
     cartao('Quantos somos', `<p class="suave">Contamos cada instalação da app pelo número aleatório que ela cria (não identifica a pessoa). Não dá para saber quem desinstalou: por isso falamos dos dispositivos que <b>já abriram</b> a app e dos que a abriram <b>recentemente</b>.</p>
       <div class="grelha">
@@ -140,6 +146,15 @@ async function abaGeral(alvo) {
         ${azulejo(numero(d.contas), 'Utilizadores registados')}
         ${azulejo(numero(d.contas_com_participacao), 'Com participação associada')}
         ${azulejo(pct(d.contas, d.ativos_30d), 'Contas / dispositivos ativos (30 dias)')}
+      </div>`) +
+    cartao('Indicadores derivados', `<p class="suave">Cruzamentos automáticos a partir dos dados já recolhidos.</p>
+      <div class="grelha">
+        ${azulejo(pct(d.ativos_30d, d.dispositivos_total), 'Retenção (ativos 30d / total)')}
+        ${azulejo(pct(d.ativos_7d, d.ativos_30d), 'Recorrência semanal (7d / 30d)')}
+        ${azulejo(pct(d.contas, d.dispositivos_total), 'Conversão em conta (total)')}
+        ${azulejo(abrPorDisp, 'Aberturas / dispositivo hoje')}
+        ${azulejo((diffFds >= 0 ? '+' : '') + diffFds + ' %', 'Fim de semana vs. dia útil (90d)')}
+        ${azulejo(totFusos ? pct(totFusos - totPt, totFusos) : '—', 'Diáspora (fora de Portugal)')}
       </div>`) +
     cartao('Acessos à app', `<div style="margin-bottom:12px">${[30, 60, 120].map(n => `<button class="botao pequeno ${n === PART_DIAS ? 'principal' : ''}" data-dias-part="${n}">${n} dias</button>`).join(' ')}</div>
       <div class="grelha" style="margin-bottom:14px">
@@ -652,6 +667,33 @@ const FUSO_PAIS = (() => {
 })();
 const paisDoFuso = f => FUSO_PAIS[f] || (!f || f === 'desconhecido' || /^(UTC|GMT|Etc\/)/.test(f) ? 'Não identificado' : 'Outro (' + f + ')');
 const semAcento = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+const PAIS_CONTINENTE = (() => {
+  const m = {};
+  const cont = (c, ...ps) => ps.forEach(p => { m[semAcento(p)] = c; });
+  cont('Europa', 'Portugal', 'Suíça', 'França', 'Luxemburgo', 'Alemanha', 'Reino Unido', 'Espanha', 'Bélgica',
+    'Países Baixos', 'Holanda', 'Irlanda', 'Itália', 'Áustria', 'Andorra', 'Mónaco', 'Liechtenstein', 'Suécia',
+    'Noruega', 'Dinamarca', 'Finlândia', 'Polónia', 'Chéquia', 'República Checa', 'Grécia', 'Roménia', 'Ucrânia',
+    'Rússia', 'Turquia', 'Hungria', 'Bulgária', 'Croácia', 'Sérvia', 'Malta', 'Islândia');
+  cont('América do Norte', 'Estados Unidos', 'EUA', 'Canadá', 'México');
+  cont('América do Sul e Central', 'Brasil', 'Argentina', 'Venezuela', 'Colômbia', 'Peru', 'Chile', 'Uruguai', 'Panamá');
+  cont('África', 'Angola', 'Moçambique', 'Cabo Verde', 'Guiné-Bissau', 'São Tomé e Príncipe', 'África do Sul',
+    'Marrocos', 'Nigéria', 'Egito', 'Argélia', 'Tunísia', 'Quénia', 'Senegal', 'Namíbia', 'Costa do Marfim', 'Gana');
+  cont('Ásia', 'Timor-Leste', 'Macau', 'Hong Kong', 'Emirados Árabes Unidos', 'Catar', 'Arábia Saudita', 'Japão',
+    'China', 'Singapura', 'Índia', 'Israel', 'Tailândia', 'Indonésia', 'Coreia do Sul', 'Filipinas', 'Koweit', 'Barém');
+  cont('Oceânia', 'Austrália', 'Nova Zelândia');
+  return m;
+})();
+const continenteDe = (pais, fusos) => {
+  const k = semAcento(pais);
+  if (PAIS_CONTINENTE[k]) return PAIS_CONTINENTE[k];
+  const f = (fusos && fusos[0]) || String(pais || '');
+  if (/Europe\//i.test(f)) return 'Europa';
+  if (/Africa\//i.test(f)) return 'África';
+  if (/Asia\//i.test(f)) return 'Ásia';
+  if (/Australia\/|Pacific\//i.test(f)) return 'Oceânia';
+  if (/America\//i.test(f)) return 'Américas';
+  return 'Outros / Não identificado';
+};
 
 let ORIGEM_PAIS = '';
 async function abaOrigem(alvo) {
@@ -682,6 +724,62 @@ async function abaOrigem(alvo) {
   const rank = horas.map((v, h) => ({ v, h })).sort((a, b) => b.v - a.v).slice(0, 3).filter(x => x.v > 0);
   const contasPais = contas.filter(c => semAcento(c.pais) === semAcento(ORIGEM_PAIS)).sort((a, b) => b.participacoes - a.participacoes);
 
+  // Árvore hierárquica: Continente → País → Cidade (juntando dispositivos por fuso + contas/localidades declaradas)
+  const geoPaises = {};
+  const obterPaisGeo = (nome, fusos) => {
+    const k = semAcento(nome);
+    if (!geoPaises[k]) geoPaises[k] = { pais: nome, continente: continenteDe(nome, fusos), total: 0, ativos: 0, contas: 0, cidades: {} };
+    return geoPaises[k];
+  };
+  paises.forEach(p => {
+    const g = obterPaisGeo(p.pais, p.fusos);
+    g.total += p.total;
+    g.ativos += p.ativos;
+  });
+  declarados.forEach(p => {
+    const g = obterPaisGeo(p.pais, []);
+    g.contas = Math.max(g.contas, Number(p.n) || 0);
+  });
+  (d.localidades_contas || []).forEach(l => {
+    if (!l.localidade || l.pais === 'Não indicado') return;
+    const g = obterPaisGeo(l.pais || 'Não indicado', []);
+    const ck = semAcento(l.localidade);
+    const cur = g.cidades[ck] || { nome: l.localidade, n: 0 };
+    cur.n = Math.max(cur.n, Number(l.n) || 0);
+    g.cidades[ck] = cur;
+  });
+  const porContinente = {};
+  Object.values(geoPaises).forEach(g => {
+    const c = porContinente[g.continente] = porContinente[g.continente] || { nome: g.continente, total: 0, ativos: 0, contas: 0, paises: [] };
+    c.total += g.total;
+    c.ativos += g.ativos;
+    c.contas += g.contas;
+    c.paises.push(g);
+  });
+  const continentes = Object.values(porContinente).sort((a, b) => (b.total - a.total) || (b.contas - a.contas));
+  continentes.forEach(c => c.paises.sort((a, b) => (b.total - a.total) || (b.contas - a.contas)));
+  const linhaGeo = (titulo, total, ativos, contasN, pctTxt) =>
+    `<span><b>${esc(titulo)}</b></span><span class="suave" style="font-size:12px">${numero(total)} disp. · ${numero(ativos)} ativos · ${numero(contasN)} contas${pctTxt ? ` · <b>${pctTxt}</b>` : ''}</span>`;
+  const arvoreGeoHtml = continentes.map(c => {
+    const paisesHtml = c.paises.map(p => {
+      const cids = Object.values(p.cidades).sort((a, b) => b.n - a.n);
+      const cab = `<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;width:100%">${linhaGeo(p.pais, p.total, p.ativos, p.contas, pct(p.total, totalDisp))}</div>`;
+      if (!cids.length) {
+        return `<div style="padding:7px 10px;border-bottom:1px solid rgba(255,255,255,0.06)">${cab}<div class="mini" style="margin-top:2px">Sem cidades indicadas nas contas</div></div>`;
+      }
+      return `<details style="padding:7px 10px;border-bottom:1px solid rgba(255,255,255,0.06)">
+        <summary style="cursor:pointer;display:flex;align-items:center;gap:6px">${cab}</summary>
+        <div style="margin:6px 0 2px 16px;border-left:2px solid rgba(255,255,255,0.12);padding-left:10px">
+          ${cids.map(cid => `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:13px"><span>${esc(cid.nome)}</span><b>${numero(cid.n)} conta(s)</b></div>`).join('')}
+        </div>
+      </details>`;
+    }).join('');
+    return `<details style="margin-bottom:8px;border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:8px 12px">
+      <summary style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">${linhaGeo(c.nome, c.total, c.ativos, c.contas, pct(c.total, totalDisp))}</summary>
+      <div style="margin-top:8px;border-top:1px solid rgba(255,255,255,0.08)">${paisesHtml}</div>
+    </details>`;
+  }).join('');
+
   alvo.innerHTML = (d.exemplo ? '<p class="aviso mau" style="margin:0 0 14px">Modo de teste: os números são de exemplo.</p>' : '') +
     cartao('Em quantos países estamos', `<p class="suave">O país é uma <b>estimativa</b> feita pelo fuso horário do telemóvel (por exemplo, "Europe/Zurich" = Suíça), por isso conta todos os dispositivos, mesmo sem conta. Quem viaja pode contar no país onde está. As contas registadas dizem de onde nos veem, por escrito.</p>
       <div class="grelha">
@@ -690,6 +788,8 @@ async function abaOrigem(alvo) {
         ${azulejo(identificados[0] ? esc(identificados[0].pais) : '—', 'País com mais dispositivos')}
         ${azulejo(pct(totalDisp - (porPais['Portugal'] || { total: 0 }).total, totalDisp), 'Fora de Portugal')}
       </div>`) +
+    cartao('Mapa por Continente → País → Cidade', `<p class="suave">Clica num continente para ver os países e clica num país para abrir as cidades indicadas nas contas.</p>
+      ${arvoreGeoHtml || '<p class="suave">Ainda sem dados geográficos.</p>'}`) +
     cartao('Ranking de países', `<div class="tabela-rolar"><table class="tabela tabela-numeros">
       <tr><th>#</th><th>País</th><th class="direita">Dispositivos</th><th class="direita">Ativos (30 dias)</th><th class="direita">% do total</th><th class="direita">Contas que o indicam</th></tr>
       ${paises.map((p, i) => `<tr><td>${i + 1}</td><td><b>${esc(p.pais)}</b></td><td class="direita">${numero(p.total)}</td><td class="direita">${numero(p.ativos)}</td>

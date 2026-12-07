@@ -1991,6 +1991,46 @@ function nomeGestor(login) {
 
 const ESTADOS_MSG = { nova: ['Por responder', 'espera'], respondida: ['Respondida', 'ok'], fechada: ['Fechada', ''] };
 
+function ecraErrosApp(alvo) {
+  if (CFG.modo === 'local') {
+    alvo.innerHTML = cartao('Erros da app', '<p class="suave">Os relatórios de erros só aparecem quando entras com a tua conta (não no modo de teste).</p>');
+    return;
+  }
+  alvo.innerHTML = cartao('Erros da app (crashes e bloqueios)', '<p class="suave">A carregar…</p>');
+  (async () => {
+    try {
+      const lista = await rpcAdmin('bi_admin_erros');
+      if (!Array.isArray(lista) || !lista.length) {
+        alvo.innerHTML = cartao('Erros da app (crashes e bloqueios)', '<p class="suave">Sem falhas registadas até agora.</p>');
+        return;
+      }
+      const pendentes = lista.filter(e => !e.resolvido).length;
+      const itens = lista.map(e => {
+        const data = e.criado_em ? new Date(e.criado_em).toLocaleString('pt-PT') : '';
+        const estado = e.resolvido ? '<span class="etiqueta ok">Resolvido</span>' : '<span class="etiqueta espera">Aberto</span>';
+        return `<div class="cartao-item" style="padding:12px 0;border-bottom:1px solid rgba(255,255,255,0.08)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <div>${estado} <strong>${esc(String(e.tipo || 'erro').toUpperCase())}</strong> · <span>${esc(e.versao || '?')}</span></div>
+            <button type="button" class="botao pequeno fantasma" data-erro-id="${Number(e.id)}" data-erro-res="${e.resolvido ? '0' : '1'}">${e.resolvido ? 'Reabrir' : 'Marcar resolvido'}</button>
+          </div>
+          <div class="suave" style="font-size:12px;margin-top:4px">${esc(data)} · ${esc(e.dispositivo || '')}</div>
+          <div style="margin-top:6px;font-weight:600">${esc(e.mensagem || '(sem mensagem)')}</div>
+          ${e.detalhe ? `<details style="margin-top:6px"><summary class="suave" style="cursor:pointer;font-size:12px">Ver detalhe / stacktrace</summary><pre style="white-space:pre-wrap;font-size:11px;margin-top:6px;opacity:0.9">${esc(e.detalhe)}</pre></details>` : ''}
+        </div>`;
+      }).join('');
+      alvo.innerHTML = cartao(`Erros da app (${pendentes} em aberto · ${lista.length} total)`, itens);
+      $$('[data-erro-id]', alvo).forEach(b => b.addEventListener('click', async () => {
+        try {
+          await rpcAdmin('bi_admin_erro_resolver', { p_id: Number(b.dataset.erroId), p_resolvido: b.dataset.erroRes === '1' });
+          ecraErrosApp(alvo);
+        } catch (err) { aviso(err.message || 'Erro ao atualizar.', true); }
+      }));
+    } catch (e) {
+      alvo.innerHTML = cartao('Erros da app', `<p class="suave">Ainda não foi possível ler os erros (${esc(e.message || 'verifica se executaste supabase-erros.sql')}).</p>`);
+    }
+  })();
+}
+
 function ecraMensagens(alvo) {
   if (CFG.modo === 'local') {
     alvo.innerHTML = cartao('Mensagens', '<p class="suave">As mensagens só aparecem quando se entra com a tua conta (não no modo de teste).</p>');
@@ -2504,17 +2544,43 @@ function ecraVotacoes(alvo, modo) {
 
 /* --------------------------- Estatísticas da app (anónimas) --------------------------- */
 let USO_DIAS = 30;
+let DIRETOS_DIAS = 90;
+
+function ligarVerHoras(alvo) {
+  $$('[data-uso-dia]', alvo).forEach(b => b.addEventListener('click', () => {
+    CAL_DIA = b.dataset.usoDia;
+    CAL_MES = new Date(CAL_DIA.slice(0, 7) + '-01T12:00:00');
+    ABA_ATIVA.uso = 'calendario';
+    redesenhar();
+  }));
+}
+
 function ecraEstatisticasApp(alvo) {
+  comAbas(alvo, 'uso', [
+    { id: 'geral', nome: 'Resumo e rankings', icone: 'chart', desenhar: usoGeral },
+    { id: 'calendario', nome: 'Calendário (dias e horas)', icone: 'calendar', desenhar: abaCalendario },
+    { id: 'diretos', nome: 'Diretos', icone: 'live', desenhar: usoDiretos }
+  ]);
+}
+
+function usoGeral(alvo) {
   if (CFG.modo === 'local') {
     alvo.innerHTML = cartao('Estatísticas da app', '<p class="suave">Só funciona ao entrar com a tua conta (não no modo de teste).</p>');
     return;
   }
   alvo.innerHTML = cartao('Estatísticas da app', '<p class="suave">A carregar…</p>');
   (async () => {
-    let linhas;
-    try { carregar(true); linhas = (await lerTodasEstatisticas(USO_DIAS)).filter(l => USO_APP.test(l.peca)); }
-    catch (e) { alvo.innerHTML = cartao('Estatísticas da app', `<p class="erro">${esc(e.message)}</p>`); return; }
+    let todas, part;
+    try {
+      carregar(true);
+      [todas, part] = await Promise.all([
+        lerTodasEstatisticas(USO_DIAS),
+        lerParticipantes().catch(() => null)
+      ]);
+    } catch (e) { alvo.innerHTML = cartao('Estatísticas da app', `<p class="erro">${esc(e.message)}</p>`); return; }
     finally { carregar(false); }
+
+    const linhas = todas.filter(l => USO_APP.test(l.peca));
     const grupo = pref => {
       const m = {};
       linhas.filter(l => l.peca.startsWith(pref)).forEach(l => {
@@ -2528,9 +2594,36 @@ function ecraEstatisticasApp(alvo) {
     const totalAberturas = abrir.reduce((n, l) => n + l.impressoes, 0);
     const pessoasDia = abrir.length ? Math.round(abrir.reduce((n, l) => n + (l.alcance || 0), 0) / USO_DIAS) : 0;
     const maxDia = abrir.reduce((m, l) => Math.max(m, l.alcance || 0), 0);
+
+    // Por dia (para ranking e histórico com dia da semana)
+    const porDiaMap = {};
+    abrir.forEach(l => {
+      const k = String(l.dia).slice(0, 10);
+      porDiaMap[k] = porDiaMap[k] || { dia: k, imp: 0, alc: 0 };
+      porDiaMap[k].imp += Number(l.impressoes || 0);
+      porDiaMap[k].alc += Number(l.alcance || 0);
+    });
+    const diasOrdenados = Object.values(porDiaMap).sort((a, b) => b.dia.localeCompare(a.dia));
+    const topDias = Object.values(porDiaMap).sort((a, b) => b.imp - a.imp).slice(0, 15);
+    const diaSemana = k => {
+      const d = new Date(k + 'T12:00:00');
+      return isNaN(d) ? '' : NOMES_DIA[d.getDay()];
+    };
+
+    // Horas com mais aberturas (do resumo de participantes)
+    const chaveHora = USO_DIAS <= 7 ? 'semana' : USO_DIAS <= 30 ? 'mes' : 'ano';
+    const valsHora = (((part && part.horas) || {})[chaveHora] || Array(24).fill(0)).map(Number);
+    const totalHoras = valsHora.reduce((a, b) => a + b, 0);
+    const topHoras = valsHora.map((v, h) => ({ h, v })).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 8);
+
     const tabela = (lista, rot) => lista.length ? `<table class="tabela tabela-numeros"><tr><th>${rot}</th><th class="direita">Vezes</th><th class="direita">Pessoas (soma diária)</th></tr>
       ${lista.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="direita">${numero(v.n)}</td><td class="direita">${numero(v.pessoas)}</td></tr>`).join('')}</table>`
       : '<p class="suave">Ainda sem dados (só conta a partir da versão nova da app).</p>';
+
+    const linhaDiaHtml = (d, i) => `<tr>${i != null ? `<td><b>${i + 1}</b></td>` : ''}<td><b>${esc(dataDia(d.dia))}</b> <span class="mini">(${esc(diaSemana(d.dia))})</span></td>
+      <td class="direita">${numero(d.imp)}</td><td class="direita">${numero(d.alc)}</td>
+      <td class="direita"><button type="button" class="botao pequeno fantasma" data-uso-dia="${esc(d.dia)}">Ver horas</button></td></tr>`;
+
     let html = cartao('Resumo', `<div style="margin-bottom:12px">${[7, 30, 90].map(d => `<button class="botao pequeno ${d === USO_DIAS ? 'principal' : ''}" data-uso="${d}">${d} dias</button>`).join(' ')}</div>
       <div class="grelha">
         ${azulejo(numero(totalAberturas), 'Vezes que a app foi aberta')}
@@ -2539,10 +2632,96 @@ function ecraEstatisticasApp(alvo) {
       </div>
       <p class="suave" style="margin-top:10px">Anónimo: cada telemóvel tem um número aleatório só para contar pessoas diferentes. Não se sabe quem é.</p>`);
     html += cartao('Aberturas por dia', grafico(abrir, USO_DIAS));
+    html += cartao('Aberturas por hora (hora de Portugal)', `${totalHoras ? barrasHoras(valsHora) : '<p class="suave">Ainda sem aberturas por hora neste período.</p>'}
+      ${topHoras.length ? `<div class="tabela-rolar" style="margin-top:12px"><table class="tabela tabela-numeros"><tr><th>#</th><th>Hora</th><th class="direita">Aberturas</th><th class="direita">%</th></tr>
+        ${topHoras.map((x, i) => `<tr><td><b>${i + 1}</b></td><td><b>${intervaloHora(x.h)}</b></td><td class="direita">${numero(x.v)}</td><td class="direita">${pct(x.v, totalHoras)}</td></tr>`).join('')}
+      </table></div>` : ''}`);
+    html += cartao('Ranking dos dias com mais aberturas', topDias.length
+      ? `<p class="suave">Os dias com mais atividade neste período — clica em "Ver horas" para abrir o detalhe hora a hora no Calendário.</p>
+         <div class="tabela-rolar"><table class="tabela tabela-numeros"><tr><th>#</th><th>Dia</th><th class="direita">Aberturas</th><th class="direita">Pessoas</th><th></th></tr>
+         ${topDias.map((d, i) => linhaDiaHtml(d, i)).join('')}</table></div>`
+      : '<p class="suave">Ainda sem dados neste período.</p>');
+    html += cartao('Histórico por dia', diasOrdenados.length
+      ? `<details><summary style="cursor:pointer;font-weight:600">Ver todos os ${diasOrdenados.length} dias do período</summary>
+         <div class="tabela-rolar" style="margin-top:10px"><table class="tabela tabela-numeros"><tr><th>Dia</th><th class="direita">Aberturas</th><th class="direita">Pessoas</th><th></th></tr>
+         ${diasOrdenados.map(d => linhaDiaHtml(d, null)).join('')}</table></div></details>`
+      : '<p class="suave">Sem registos neste período.</p>');
     html += cartao('Separadores mais vistos', tabela(grupo('sep:'), 'Separador'));
     html += cartao('Programas mais ouvidos', tabela(grupo('prog:').slice(0, 20), 'Programa'));
     alvo.innerHTML = html;
-    $$('[data-uso]', alvo).forEach(b => b.addEventListener('click', () => { USO_DIAS = Number(b.dataset.uso); redesenhar(); }));
+    $$('[data-uso]', alvo).forEach(b => b.addEventListener('click', () => { USO_DIAS = Number(b.dataset.uso); usoGeral(alvo); }));
+    ligarVerHoras(alvo);
+  })();
+}
+
+function usoDiretos(alvo) {
+  if (CFG.modo === 'local') {
+    alvo.innerHTML = cartao('Diretos na app', '<p class="suave">Só funciona ao entrar com a tua conta (não no modo de teste).</p>');
+    return;
+  }
+  alvo.innerHTML = cartao('Diretos na app', '<p class="suave">A carregar…</p>');
+  (async () => {
+    let todas, part;
+    try {
+      carregar(true);
+      [todas, part] = await Promise.all([
+        lerTodasEstatisticas(DIRETOS_DIAS),
+        lerParticipantes().catch(() => null)
+      ]);
+    } catch (e) { alvo.innerHTML = cartao('Diretos na app', `<p class="erro">${esc(e.message)}</p>`); return; }
+    finally { carregar(false); }
+
+    const abDia = {};
+    ((part && part.diario) || []).forEach(x => { abDia[String(x.dia).slice(0, 10)] = Number(x.aberturas || 0); });
+    const efeitoDia = dia => {
+      const base = [];
+      for (let i = 1; i <= 7; i++) {
+        const t = new Date(dia + 'T12:00:00');
+        t.setDate(t.getDate() - i);
+        const v = abDia[diaISO(t)];
+        if (v != null) base.push(v);
+      }
+      if (base.length < 3 || abDia[dia] == null) return null;
+      const m = base.reduce((a, b) => a + b, 0) / base.length;
+      return m ? Math.round(100 * (abDia[dia] - m) / m) : null;
+    };
+
+    const porDireto = {};
+    todas.filter(l => String(l.peca || '').startsWith('direto:')).forEach(l => {
+      const id = l.peca.slice(7);
+      const dia = String(l.dia).slice(0, 10);
+      const cur = porDireto[id] = porDireto[id] || { id, imp: 0, alc: 0, cli: 0, primeiroDia: dia };
+      cur.imp += Number(l.impressoes || 0);
+      cur.alc += Number(l.alcance || 0);
+      cur.cli += Number(l.cliques || 0);
+      if (dia && (!cur.primeiroDia || dia < cur.primeiroDia)) cur.primeiroDia = dia;
+    });
+    const diretos = Object.values(porDireto).sort((a, b) => b.imp - a.imp);
+    const totalImp = diretos.reduce((n, x) => n + x.imp, 0);
+    const mediaAlc = diretos.length ? Math.round(diretos.reduce((n, x) => n + x.alc, 0) / diretos.length) : 0;
+
+    alvo.innerHTML = cartao('Ranking dos diretos com mais aberturas na app', `
+      <div style="margin-bottom:12px">${[30, 90, 180].map(d => `<button class="botao pequeno ${d === DIRETOS_DIAS ? 'principal' : ''}" data-dir-dias="${d}">${d} dias</button>`).join(' ')}</div>
+      <div class="grelha" style="margin-bottom:14px">
+        ${azulejo(numero(diretos.length), 'Diretos medidos')}
+        ${azulejo(numero(totalImp), 'Aberturas totais em diretos')}
+        ${azulejo(numero(mediaAlc), 'Média de pessoas / direto')}
+      </div>
+      ${diretos.length ? `<div class="tabela-rolar"><table class="tabela tabela-numeros">
+        <tr><th>#</th><th>Direto (ID)</th><th>Data</th><th class="direita">Aberturas do direto</th><th class="direita">Pessoas</th><th class="direita">Aberturas na app (dia)</th><th class="direita">Impacto no dia</th><th></th></tr>
+        ${diretos.map((x, i) => {
+          const ef = x.primeiroDia ? efeitoDia(x.primeiroDia) : null;
+          const chip = ef == null ? '<span class="pilula">—</span>' : `<span class="pilula ${ef >= 15 ? 'ok' : ef <= -15 ? 'mau' : ''}">${ef > 0 ? '+' : ''}${ef} %</span>`;
+          return `<tr><td><b>${i + 1}</b></td><td><code>${esc(x.id)}</code></td><td>${x.primeiroDia ? esc(dataDia(x.primeiroDia)) : '—'}</td>
+            <td class="direita"><b>${numero(x.imp)}</b></td><td class="direita">${numero(x.alc)}</td>
+            <td class="direita">${x.primeiroDia && abDia[x.primeiroDia] != null ? numero(abDia[x.primeiroDia]) : '—'}</td>
+            <td class="direita">${chip}</td>
+            <td class="direita">${x.primeiroDia ? `<button type="button" class="botao pequeno fantasma" data-uso-dia="${esc(x.primeiroDia)}">Ver horas</button>` : ''}</td></tr>`;
+        }).join('')}
+      </table></div>` : '<p class="suave">Ainda não há diretos registados neste período (a medição começa com a versão nova da app).</p>'}
+      <p class="suave" style="margin-top:12px">Clica em <b>Ver horas</b> para abrir o Calendário desse dia e comparar o pico na hora exata do direto (e ver também quantos votos tiveram as sondagens desse programa).</p>`);
+    $$('[data-dir-dias]', alvo).forEach(b => b.addEventListener('click', () => { DIRETOS_DIAS = Number(b.dataset.dirDias); usoDiretos(alvo); }));
+    ligarVerHoras(alvo);
   })();
 }
 
@@ -2890,6 +3069,7 @@ ECRAS = [
   { chave: 'monetizacao', nome: 'Monetização', grupo: 'gestao', desenhar: ecraMonetizacao },
   { chave: 'admins', nome: 'Administradores', grupo: 'gestao', desenhar: ecraAdmins },
   { chave: 'versoes', nome: 'Versões da app', grupo: 'gestao', desenhar: ecraVersoes },
+  { chave: 'erros', nome: 'Erros da app', grupo: 'gestao', desenhar: ecraErrosApp },
   { chave: 'atividade', nome: 'Registo de atividade', grupo: 'gestao', desenhar: ecraAtividade },
   { chave: 'gestores', nome: 'Gestores (contacto)', grupo: 'gestao', desenhar: ecraGestores },
   { chave: 'ajuda', nome: 'Ajuda (IA)', grupo: 'gestao', desenhar: ecraAjuda },
