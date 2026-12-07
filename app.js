@@ -2547,6 +2547,7 @@ let USO_DIAS = 30;
 let DIRETOS_DIAS = 90;
 let USO_HORA_MODO = 'semana'; // 'hoje' | 'ontem' | 'semana' | 'mes' | 'ano' | 'dia'
 let USO_HORA_DIA = '';
+let USO_HORA_MES = null;
 const VIDEOS_TITULOS_CACHE = {};
 
 async function resolverTitulosVideos(ids) {
@@ -2626,17 +2627,19 @@ function usoGeral(alvo) {
   alvo.innerHTML = cartao('Estatísticas da app', '<p class="suave">A carregar…</p>');
   (async () => {
     let todas, part, mapaDia = null;
-    if (!USO_HORA_DIA) USO_HORA_DIA = diaISO(new Date());
+    const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+    if (!USO_HORA_DIA) USO_HORA_DIA = diaISO(hoje);
+    if (!USO_HORA_MES) USO_HORA_MES = new Date(hoje.getFullYear(), hoje.getMonth(), 1, 12);
+    const iniMes = new Date(USO_HORA_MES), fimMes = new Date(USO_HORA_MES.getFullYear(), USO_HORA_MES.getMonth() + 1, 0, 12);
+    const de30 = new Date(hoje); de30.setDate(de30.getDate() - 29);
+    const deMapa = iniMes < de30 ? diaISO(iniMes) : diaISO(de30);
     try {
       carregar(true);
-      const pedidos = [
+      [todas, part, mapaDia] = await Promise.all([
         lerTodasEstatisticas(USO_DIAS),
-        lerParticipantes().catch(() => null)
-      ];
-      if (USO_HORA_MODO === 'dia' && USO_HORA_DIA) {
-        pedidos.push(lerAcessosPeriodo(USO_HORA_DIA, USO_HORA_DIA).catch(() => null));
-      }
-      [todas, part, mapaDia] = await Promise.all(pedidos);
+        lerParticipantes().catch(() => null),
+        lerAcessosPeriodo(deMapa, diaISO(fimMes > hoje ? hoje : fimMes)).catch(() => ({}))
+      ]);
     } catch (e) { alvo.innerHTML = cartao('Estatísticas da app', `<p class="erro">${esc(e.message)}</p>`); return; }
     finally { carregar(false); }
 
@@ -2697,14 +2700,13 @@ function usoGeral(alvo) {
     html += cartao(`Aberturas por hora (hora de Portugal) — ${USO_HORA_MODO === 'dia' ? dataDia(USO_HORA_DIA) : nomesHoraModo[USO_HORA_MODO]}`, `
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px">
         ${Object.keys(nomesHoraModo).map(k => `<button type="button" class="botao pequeno ${USO_HORA_MODO === k ? 'principal' : ''}" data-uso-hora="${k}">${nomesHoraModo[k]}</button>`).join('')}
-        <label class="mini" style="display:inline-flex;align-items:center;gap:6px;margin-left:4px">Dia:
-          <input type="date" data-uso-hora-dia value="${esc(USO_HORA_DIA)}" max="${esc(diaISO(new Date()))}" style="padding:4px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.06);color:inherit">
-        </label>
       </div>
-      ${totalHoras ? barrasHoras(valsHora) : '<p class="suave">Ainda sem aberturas por hora para este filtro.</p>'}
+      <div style="margin-bottom:12px">${calendarioMesHtml(mapaDia || {}, USO_HORA_MES, USO_HORA_MODO === 'dia' ? USO_HORA_DIA : '', {})}</div>
+      ${totalHoras ? `<div class="graf-cal">${barrasHoras(valsHora)}</div>` : '<p class="suave">Ainda sem aberturas por hora para este filtro.</p>'}
       ${topHoras.length ? `<div class="tabela-rolar" style="margin-top:12px"><table class="tabela tabela-numeros"><tr><th>#</th><th>Hora</th><th class="direita">Aberturas</th><th class="direita">%</th></tr>
         ${topHoras.map((x, i) => `<tr><td><b>${i + 1}</b></td><td><b>${intervaloHora(x.h)}</b></td><td class="direita">${numero(x.v)}</td><td class="direita">${pct(x.v, totalHoras)}</td></tr>`).join('')}
       </table></div>` : ''}`);
+    html += cartao('Ranking: Dia + Hora com mais aberturas (últimos 30 dias)', rankingDiaHoraHtml(mapaDia || {}, 15));
     html += cartao('Ranking dos dias com mais aberturas', topDias.length
       ? `<p class="suave">Os dias com mais atividade neste período — clica em "Ver horas" para abrir o detalhe hora a hora no Calendário.</p>
          <div class="tabela-rolar"><table class="tabela tabela-numeros"><tr><th>#</th><th>Dia</th><th class="direita">Aberturas</th><th class="direita">Pessoas</th><th></th></tr>
@@ -2720,8 +2722,13 @@ function usoGeral(alvo) {
     alvo.innerHTML = html;
     $$('[data-uso]', alvo).forEach(b => b.addEventListener('click', () => { USO_DIAS = Number(b.dataset.uso); usoGeral(alvo); }));
     $$('[data-uso-hora]', alvo).forEach(b => b.addEventListener('click', () => { USO_HORA_MODO = b.dataset.usoHora; usoGeral(alvo); }));
-    const inpDia = $('[data-uso-hora-dia]', alvo);
-    if (inpDia) inpDia.addEventListener('change', () => { if (inpDia.value) { USO_HORA_DIA = inpDia.value; USO_HORA_MODO = 'dia'; usoGeral(alvo); } });
+    $$('[data-cal]', alvo).forEach(b => b.addEventListener('click', () => { USO_HORA_DIA = b.dataset.cal; USO_HORA_MODO = 'dia'; usoGeral(alvo); }));
+    $$('[data-mes]', alvo).forEach(b => b.addEventListener('click', () => {
+      const n = Number(b.dataset.mes);
+      USO_HORA_MES = n === 0 ? new Date(hoje.getFullYear(), hoje.getMonth(), 1, 12) : new Date(USO_HORA_MES.getFullYear(), USO_HORA_MES.getMonth() + n, 1, 12);
+      USO_HORA_DIA = n === 0 ? diaISO(hoje) : diaISO(new Date(USO_HORA_MES.getFullYear(), USO_HORA_MES.getMonth(), 1, 12));
+      usoGeral(alvo);
+    }));
     ligarVerHoras(alvo);
   })();
 }

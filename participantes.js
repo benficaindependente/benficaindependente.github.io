@@ -170,28 +170,54 @@ async function abaGeral(alvo) {
 }
 
 let HORAS_PERIODO = 'semana';
+let HORAS_MES = null;
+let HORAS_DIA = '';
 const NOMES_HORAS = { hoje: 'Hoje', ontem: 'Ontem', semana: 'Últimos 7 dias', mes: 'Últimos 30 dias', ano: 'Últimos 12 meses' };
 async function abaHoras(alvo) {
   alvo.innerHTML = cartao('Horas de maior movimento', '<p class="suave">A carregar…</p>');
-  let d;
-  try { carregar(true); d = await lerParticipantes(); }
+  const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+  if (!HORAS_MES) HORAS_MES = new Date(hoje.getFullYear(), hoje.getMonth(), 1, 12);
+  if (!HORAS_DIA) HORAS_DIA = diaISO(hoje);
+  const iniMes = new Date(HORAS_MES), fimMes = new Date(HORAS_MES.getFullYear(), HORAS_MES.getMonth() + 1, 0, 12);
+  const de30 = new Date(hoje); de30.setDate(de30.getDate() - 29);
+  const deMapa = iniMes < de30 ? diaISO(iniMes) : diaISO(de30);
+  let d, mapa;
+  try {
+    carregar(true);
+    [d, mapa] = await Promise.all([
+      lerParticipantes(),
+      lerAcessosPeriodo(deMapa, diaISO(fimMes > hoje ? hoje : fimMes)).catch(() => ({}))
+    ]);
+  }
   catch (e) { alvo.innerHTML = cartao('Horas de maior movimento', `<p class="erro">${esc(e.message)}</p>`); return; }
   finally { carregar(false); }
-  const vals = ((d.horas || {})[HORAS_PERIODO] || Array(24).fill(0)).map(Number);
+  const vals = (HORAS_PERIODO === 'dia'
+    ? (mapa[HORAS_DIA] || Array(24).fill(0))
+    : ((d.horas || {})[HORAS_PERIODO] || Array(24).fill(0))).map(Number);
   const total = vals.reduce((a, b) => a + b, 0);
   const rank = vals.map((v, h) => ({ v, h })).sort((a, b) => b.v - a.v).slice(0, 5).filter(x => x.v > 0);
   const medalha = ['🥇', '🥈', '🥉', '4.º', '5.º'];
+  const tituloPeriodo = HORAS_PERIODO === 'dia' ? dataDia(HORAS_DIA) : NOMES_HORAS[HORAS_PERIODO];
   alvo.innerHTML = (d.exemplo ? '<p class="aviso mau" style="margin:0 0 14px">Modo de teste: os números são de exemplo.</p>' : '') +
-    cartao('Horas de maior movimento — ' + NOMES_HORAS[HORAS_PERIODO], `
-      <p class="suave">A que horas as pessoas mais abrem a app (hora de Portugal). É a melhor altura para publicar, enviar avisos ou lançar um quiz.</p>
+    cartao('Horas de maior movimento — ' + tituloPeriodo, `
+      <p class="suave">A que horas as pessoas mais abrem a app (hora de Portugal). Podes escolher um período ou clicar num dia do calendário abaixo.</p>
       <div style="margin:10px 0 14px">${Object.keys(NOMES_HORAS).map(k => `<button class="botao pequeno ${k === HORAS_PERIODO ? 'principal' : ''}" data-horas="${k}">${esc(NOMES_HORAS[k])}</button>`).join(' ')}</div>
-      ${total ? barrasHoras(vals) : '<p class="suave">Ainda sem aberturas neste período.</p>'}`) +
-    (rank.length ? cartao('Ranking das horas', `<div class="linha-tempo">${rank.map((x, i) => `<div class="evento" style="grid-template-columns:44px 1fr auto;cursor:default">
+      <div style="margin-bottom:14px">${calendarioMesHtml(mapa, HORAS_MES, HORAS_PERIODO === 'dia' ? HORAS_DIA : '', {})}</div>
+      ${total ? `<div class="graf-cal">${barrasHoras(vals)}</div>` : '<p class="suave">Ainda sem aberturas neste período/dia.</p>'}`) +
+    (rank.length ? cartao('Ranking das horas (' + tituloPeriodo + ')', `<div class="linha-tempo">${rank.map((x, i) => `<div class="evento" style="grid-template-columns:44px 1fr auto;cursor:default">
         <span class="evento-hora">${medalha[i]}</span><span class="evento-txt"><b>${intervaloHora(x.h)}</b><span>${numero(x.v)} aberturas</span></span>
         <b>${Math.round(100 * x.v / total)} %</b></div>`).join('')}</div>
       <p style="margin:12px 0 0">💡 <b>Melhor altura para avisos:</b> ${intervaloHora(rank[0].h)}.</p>`) : '') +
+    cartao('Ranking: Dia + Hora com mais movimento (últimos 30 dias)', rankingDiaHoraHtml(mapa, 15)) +
     cartao('Que dia da semana e a que hora (últimos 90 dias)', `${mapaCalor(d.dia_hora || [])}<p class="suave" style="margin-top:8px">Quanto mais vermelho, mais aberturas.</p>`);
   $$('[data-horas]', alvo).forEach(b => b.addEventListener('click', () => { HORAS_PERIODO = b.dataset.horas; abaHoras(alvo); }));
+  $$('[data-cal]', alvo).forEach(b => b.addEventListener('click', () => { HORAS_DIA = b.dataset.cal; HORAS_PERIODO = 'dia'; abaHoras(alvo); }));
+  $$('[data-mes]', alvo).forEach(b => b.addEventListener('click', () => {
+    const n = Number(b.dataset.mes);
+    HORAS_MES = n === 0 ? new Date(hoje.getFullYear(), hoje.getMonth(), 1, 12) : new Date(HORAS_MES.getFullYear(), HORAS_MES.getMonth() + n, 1, 12);
+    HORAS_DIA = n === 0 ? diaISO(hoje) : diaISO(new Date(HORAS_MES.getFullYear(), HORAS_MES.getMonth(), 1, 12));
+    abaHoras(alvo);
+  }));
 }
 
 let IMPACTO_DIAS = 30;
@@ -386,6 +412,46 @@ function eventosComHora(quizEnvios, quiz) {
   return ev;
 }
 const NOMES_DIA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+let CAL_GRAF_EXP = false;
+
+function calendarioMesHtml(mapa, mesDate, diaSel, temEv) {
+  const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+  const ini = new Date(mesDate.getFullYear(), mesDate.getMonth(), 1, 12);
+  const fimMes = new Date(mesDate.getFullYear(), mesDate.getMonth() + 1, 0, 12);
+  const total = k => (mapa[k] || []).reduce((a, b) => a + Number(b || 0), 0);
+  const diasMes = [];
+  for (let t = new Date(ini); t <= fimMes; t.setDate(t.getDate() + 1)) diasMes.push(diaISO(t));
+  const max = Math.max(1, ...diasMes.map(total));
+  const offset = (ini.getDay() + 6) % 7;
+  const celulas = Array(offset).fill('<i class="cal-vazio"></i>').concat(diasMes.map(k => {
+    const v = total(k), futuro = new Date(k + 'T12:00:00') > hoje;
+    return `<button type="button" class="cal-dia ${k === diaSel ? 'sel' : ''} ${futuro ? 'futuro' : ''}" data-cal="${k}" ${futuro ? 'disabled' : ''} style="--calor:${futuro ? 0 : (0.06 + 0.84 * v / max).toFixed(2)}">
+      <span class="cal-num">${Number(k.slice(8))}</span><span class="cal-v">${futuro || !v ? '' : numero(v)}</span>${temEv && temEv[k] ? '<span class="cal-ponto" title="Houve publicações ou avisos"></span>' : ''}</button>`;
+  }));
+  const mesTxt = ini.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' }), mes = mesTxt[0].toUpperCase() + mesTxt.slice(1);
+  return `<div class="cal-caixa">
+    <div class="cal-topo"><button type="button" class="botao pequeno" data-mes="-1">‹</button><b>${esc(mes)}</b><button type="button" class="botao pequeno" data-mes="1">›</button><button type="button" class="botao pequeno fantasma" data-mes="0">Hoje</button></div>
+    <div class="cal-grelha">${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(x => `<span class="cal-cab">${x}</span>`).join('')}${celulas.join('')}</div>
+  </div>`;
+}
+
+function rankingDiaHoraHtml(mapa, limite) {
+  const pares = [];
+  Object.entries(mapa || {}).forEach(([dia, horas]) => {
+    (horas || []).forEach((n, h) => { if (Number(n) > 0) pares.push({ dia, h, n: Number(n) }); });
+  });
+  pares.sort((a, b) => b.n - a.n);
+  const top = pares.slice(0, limite || 15);
+  if (!top.length) return '<p class="suave">Ainda sem aberturas por dia e hora neste período.</p>';
+  return `<div class="tabela-rolar"><table class="tabela tabela-numeros">
+    <tr><th>#</th><th>Dia</th><th>Hora (Portugal)</th><th class="direita">Aberturas</th></tr>
+    ${top.map((p, i) => {
+      const dt = new Date(p.dia + 'T12:00:00');
+      const ds = isNaN(dt) ? '' : NOMES_DIA[dt.getDay()];
+      return `<tr><td><b>${i + 1}</b></td><td><b>${esc(dataDia(p.dia))}</b> <span class="mini">(${esc(ds)})</span></td><td><b>${intervaloHora(p.h)}</b></td><td class="direita"><b>${numero(p.n)}</b></td></tr>`;
+    }).join('')}
+  </table></div>`;
+}
 
 async function abaCalendario(alvo) {
   alvo.innerHTML = cartao('Calendário', '<p class="suave">A carregar…</p>');
@@ -402,14 +468,6 @@ async function abaCalendario(alvo) {
   finally { carregar(false); }
   const eventos = eventosComHora(envios, quiz), temEv = {}; eventos.forEach(e => { temEv[e.dia] = true; });
   const total = k => (mapa[k] || []).reduce((a, b) => a + b, 0);
-  const diasMes = []; for (let t = new Date(ini); t <= fimMes; t.setDate(t.getDate() + 1)) diasMes.push(diaISO(t));
-  const max = Math.max(1, ...diasMes.map(total));
-  const offset = (ini.getDay() + 6) % 7;
-  const celulas = Array(offset).fill('<i class="cal-vazio"></i>').concat(diasMes.map(k => {
-    const v = total(k), futuro = new Date(k + 'T12:00:00') > hoje;
-    return `<button class="cal-dia ${k === CAL_DIA ? 'sel' : ''} ${futuro ? 'futuro' : ''}" data-cal="${k}" ${futuro ? 'disabled' : ''} style="--calor:${futuro ? 0 : (0.06 + 0.84 * v / max).toFixed(2)}">
-      <span class="cal-num">${Number(k.slice(8))}</span><span class="cal-v">${futuro || !v ? '' : numero(v)}</span>${temEv[k] ? '<span class="cal-ponto" title="Houve publicações ou avisos"></span>' : ''}</button>`;
-  }));
   // O dia escolhido, hora a hora, contra a média dos mesmos dias da semana anteriores
   const sel = mapa[CAL_DIA] || Array(24).fill(0), tSel = sel.reduce((a, b) => a + b, 0);
   const dSel = new Date(CAL_DIA + 'T12:00:00'), base = Array(24).fill(0), prev = [];
@@ -419,16 +477,19 @@ async function abaCalendario(alvo) {
   const dif = baseTot ? Math.round(100 * (tSel - baseTot) / baseTot) : null;
   const pico = sel.map((v, h) => ({ v, h })).sort((a, b) => b.v - a.v)[0];
   const W = 640, H = 170, bw = W / 24, mx = Math.max(1, ...sel, ...base);
-  const svg = `<svg viewBox="0 0 ${W} ${H + 36}" style="width:100%;height:auto;display:block">
+  const svg = `<div class="graf-cal ${CAL_GRAF_EXP ? 'expandido' : ''}">
+    <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
+      <button type="button" class="botao pequeno fantasma" data-cal-exp>${CAL_GRAF_EXP ? '⤡ Reduzir gráfico' : '⤢ Expandir gráfico'}</button>
+    </div>
+    <svg viewBox="0 0 ${W} ${H + 36}" style="width:100%;height:auto;display:block">
     ${sel.map((v, h) => { const a = v / mx * (H - 18); return `<rect x="${h * bw + 2}" y="${H - a}" width="${bw - 4}" height="${a}" rx="3" fill="${v > base[h] * 1.4 && v > 5 ? '#ff3b4f' : '#7a2a35'}"><title>${String(h).padStart(2, '0')}h: ${numero(v)} aberturas${base[h] ? ` (média habitual ${numero(Math.round(base[h]))})` : ''}</title></rect>`; }).join('')}
     ${prev.length ? `<polyline points="${base.map((v, h) => `${(h * bw + bw / 2).toFixed(1)},${(H - v / mx * (H - 18)).toFixed(1)}`).join(' ')}" fill="none" stroke="#fff" stroke-width="2" opacity=".85" stroke-dasharray="5 4"/>` : ''}
     ${evDia.filter(e => e.hora != null).map(e => `<g><title>${String(e.hora).padStart(2, '0')}h · ${esc(e.tipo)}: ${esc(e.texto)}</title><circle cx="${e.hora * bw + bw / 2}" cy="${H + 10}" r="6" fill="#f0b429"/></g>`).join('')}
-    ${[0, 3, 6, 9, 12, 15, 18, 21].map(h => `<text x="${h * bw + bw / 2}" y="${H + 30}" fill="#9aa4b2" font-size="11" text-anchor="middle">${h}h</text>`).join('')}</svg>`;
-  const mesTxt = CAL_MES.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' }), mes = mesTxt[0].toUpperCase() + mesTxt.slice(1);
+    ${[0, 3, 6, 9, 12, 15, 18, 21].map(h => `<text x="${h * bw + bw / 2}" y="${H + 30}" fill="#9aa4b2" font-size="11" text-anchor="middle">${h}h</text>`).join('')}</svg>
+  </div>`;
   alvo.innerHTML = (CFG.modo === 'local' ? '<p class="aviso mau" style="margin:0 0 14px">Modo de teste: os números são de exemplo.</p>' : '') +
     cartao('Calendário de acessos', `<p class="suave">Cada dia mostra quantas vezes a app foi aberta (quanto mais vermelho, mais acessos). O ponto amarelo marca os dias em que houve uma publicação, aviso ou quiz. <b>Clica num dia</b> para o ver hora a hora.</p>
-      <div class="cal-topo"><button class="botao pequeno" data-mes="-1">‹</button><b>${esc(mes)}</b><button class="botao pequeno" data-mes="1">›</button><button class="botao pequeno fantasma" data-mes="0">Hoje</button></div>
-      <div class="cal-grelha">${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(x => `<span class="cal-cab">${x}</span>`).join('')}${celulas.join('')}</div>`) +
+      ${calendarioMesHtml(mapa, CAL_MES, CAL_DIA, temEv)}`) +
     cartao(`${NOMES_DIA[dSel.getDay()][0].toUpperCase() + NOMES_DIA[dSel.getDay()].slice(1)}, ${dataDia(CAL_DIA)}`, `
       <div class="grelha" style="margin-bottom:14px">
         ${azulejo(numero(tSel), 'Aberturas neste dia')}
@@ -437,6 +498,8 @@ async function abaCalendario(alvo) {
       </div>${tSel ? svg : '<p class="suave">Sem aberturas registadas neste dia.</p>'}
       ${prev.length ? '<p class="suave" style="margin:6px 0 0"><span style="color:#ff3b4f">■</span> hora acima do habitual &nbsp; <span style="color:#fff">┅</span> média das mesmas horas nas semanas anteriores &nbsp; <span style="color:#f0b429">●</span> publicação / aviso / quiz</p>' : ''}
       ${evDia.length ? `<h3 class="seccao-titulo">O que saiu neste dia</h3><div class="linha-tempo">${evDia.map(e => `<div class="evento" style="grid-template-columns:70px 1fr;cursor:default"><span class="evento-hora">${e.hora == null ? 'dia todo' : String(e.hora).padStart(2, '0') + 'h'}</span><span class="evento-txt"><b>${esc(String(e.texto).slice(0, 100))}</b><span>${esc(e.tipo)}${e.hora != null && sel[e.hora] ? ` · ${numero(sel[e.hora])} aberturas nessa hora` : ''}</span></span></div>`).join('')}</div>` : '<p class="suave" style="margin-top:12px">Nada publicado neste dia.</p>'}`);
+  const bExp = $('[data-cal-exp]', alvo);
+  if (bExp) bExp.addEventListener('click', () => { CAL_GRAF_EXP = !CAL_GRAF_EXP; abaCalendario(alvo); });
   $$('[data-cal]', alvo).forEach(b => b.addEventListener('click', () => { CAL_DIA = b.dataset.cal; abaCalendario(alvo); }));
   $$('[data-mes]', alvo).forEach(b => b.addEventListener('click', () => {
     const n = Number(b.dataset.mes);
