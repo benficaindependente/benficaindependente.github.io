@@ -666,6 +666,7 @@ function marcaDoMenu(chave) {
   if (chave === 'painel') return alertas().filter(a => a.mau).length || '';
   if (chave === 'sondagens') return SOND_POR_APROVAR || '';
   if (chave === 'mensagens') return MSG_NOVAS || '';
+  if (chave === 'erros') return ERROS_ABERTOS || '';
   return '';
 }
 
@@ -1595,7 +1596,11 @@ function ecraPainel(alvo) {
   })();
 }
 
-const ALIAS_ECRAS = { anuncios: 'banner', votacoes: 'sondagens', participacao: 'perguntas', participantes: 'a_resumo', ativos: 'a_rankings' };
+const ALIAS_ECRAS = {
+  anuncios: 'banner', votacoes: 'sondagens', participacao: 'perguntas',
+  participantes: 'a_resumo', ativos: 'a_rankings',
+  versoes: 'definicoes', gestores: 'definicoes', ajuda: 'definicoes'
+};
 function irPara(ecra) {
   ecra = ALIAS_ECRAS[ecra] || ecra;
   if (ECRAS_ATIVO === 'quadro' && ecra !== 'quadro' && typeof pararJogada === 'function') pararJogada();
@@ -1916,6 +1921,15 @@ function ecraVersoes(alvo) {
 
 /* ------------------------------ Definições ------------------------------ */
 function ecraDefinicoes(alvo) {
+  comAbas(alvo, 'def', [
+    { id: 'geral', nome: 'Geral', icone: 'sliders', desenhar: ecraDefinicoesGeral },
+    { id: 'versoes', nome: 'Versões da app', icone: 'edit', desenhar: ecraVersoes },
+    { id: 'gestores', nome: 'Gestores (contacto)', icone: 'contact', desenhar: ecraGestores },
+    { id: 'ajuda', nome: 'Ajuda (IA)', icone: 'chat', desenhar: ecraAjuda }
+  ]);
+}
+
+function ecraDefinicoesGeral(alvo) {
   alvo.innerHTML = cartao('Sessão', `<table class="tabela">
       <tr><th style="width:170px">Conta</th><td>${esc(CFG.nome)} (${esc(CFG.login)})</td></tr>
       <tr><th>Papel</th><td>${souDono() ? 'Dono' : souAdmin() ? 'Administrador' : 'Sem acesso'}</td></tr>
@@ -1951,8 +1965,17 @@ function ecraDefinicoes(alvo) {
 const SUPABASE_URL = 'https://rpqqucqxgjkisoimstfh.supabase.co';
 const SUPABASE_CHAVE = 'sb_publishable_InvgB931-Wc8vFs65WWXxw_KVpMLGhH';
 let MSG_NOVAS = 0;
+let ERROS_ABERTOS = 0;
 let CONVERSA_ABERTA = null;
 let GESTORES_CACHE = [];
+
+async function contarErrosAbertos() {
+  if (CFG.modo === 'local' || !CFG.token) { ERROS_ABERTOS = 0; return; }
+  try {
+    const lista = await rpcAdmin('bi_admin_erros');
+    ERROS_ABERTOS = Array.isArray(lista) ? lista.filter(e => !e.resolvido).length : 0;
+  } catch (e) { ERROS_ABERTOS = 0; }
+}
 
 async function rpc(fn, args) {
   const cab = { 'apikey': SUPABASE_CHAVE, 'Content-Type': 'application/json' };
@@ -2005,6 +2028,8 @@ function ecraErrosApp(alvo) {
         return;
       }
       const pendentes = lista.filter(e => !e.resolvido).length;
+      ERROS_ABERTOS = pendentes;
+      montaMenu();
       const itens = lista.map(e => {
         const data = e.criado_em ? new Date(e.criado_em).toLocaleString('pt-PT') : '';
         const estado = e.resolvido ? '<span class="etiqueta ok">Resolvido</span>' : '<span class="etiqueta espera">Aberto</span>';
@@ -2605,8 +2630,8 @@ function ligarVerHoras(alvo) {
   $$('[data-uso-dia]', alvo).forEach(b => b.addEventListener('click', () => {
     CAL_DIA = b.dataset.usoDia;
     CAL_MES = new Date(CAL_DIA.slice(0, 7) + '-01T12:00:00');
-    ABA_ATIVA.uso = 'calendario';
-    redesenhar();
+    ABA_ATIVA.a_quando = 'calendario';
+    irPara('a_quando');
   }));
 }
 
@@ -2614,9 +2639,49 @@ function ecraEstatisticasApp(alvo) {
   comAbas(alvo, 'uso', [
     { id: 'geral', nome: 'Resumo e rankings', icone: 'chart', desenhar: usoGeral },
     { id: 'programas', nome: 'Programas (total)', icone: 'star', desenhar: usoProgramasAcumulado },
-    { id: 'calendario', nome: 'Calendário (dias e horas)', icone: 'calendar', desenhar: abaCalendario },
     { id: 'diretos', nome: 'Diretos', icone: 'live', desenhar: usoDiretos }
   ]);
+}
+
+function abrirMediaKit(part, progs, seps, abrir30) {
+  const win = window.open('', '_blank', 'width=900,height=720');
+  if (!win) { aviso('Permite janelas pop-up para gerar o PDF.', true); return; }
+  const totalAb30 = (abrir30 || []).reduce((n, l) => n + Number(l.impressoes || 0), 0);
+  const mediaDia = abrir30 && abrir30.length ? Math.round(totalAb30 / 30) : 0;
+  const paises = {};
+  ((part && part.fusos) || []).forEach(f => {
+    const p = typeof paisDoFuso === 'function' ? paisDoFuso(f.fuso) : f.fuso;
+    paises[p] = (paises[p] || 0) + Number(f.total || 0);
+  });
+  const topPaises = Object.entries(paises).filter(([p]) => p !== 'Não identificado').sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const totDispP = topPaises.reduce((n, x) => n + x[1], 0) || 1;
+  const linha = (t, v) => `<div style="border:1px solid #ddd;border-radius:10px;padding:12px"><div style="font-size:24px;font-weight:800;color:#c51635">${esc(String(v))}</div><div style="font-size:12px;color:#555">${esc(t)}</div></div>`;
+  win.document.write(`<!DOCTYPE html><html lang="pt-PT"><head><meta charset="utf-8"><title>Media Kit · Benfica Independente App</title>
+    <style>body{font-family:system-ui,-apple-system,sans-serif;max-width:820px;margin:28px auto;padding:0 20px;color:#1b1d24}h1{margin:0;color:#c51635}h2{margin:24px 0 8px;border-bottom:1px solid #eee;padding-bottom:4px;font-size:16px}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid #eee;text-align:left}.r{text-align:right}@media print{button{display:none}}</style></head><body>
+    <div style="display:flex;justify-content:space-between;align-items:center"><div><h1>Benfica Independente · App Oficial</h1><p style="margin:4px 0 0;color:#666">Resumo de audiência e alcance · gerado em ${new Date().toLocaleDateString('pt-PT')}</p></div>
+    <button onclick="window.print()" style="padding:8px 14px;background:#c51635;color:#fff;border:0;border-radius:8px;cursor:pointer;font-weight:700">Guardar PDF / Imprimir</button></div>
+    <h2>Indicadores principais</h2>
+    <div class="g">
+      ${linha('Dispositivos totais', numero(part ? part.dispositivos_total : 0))}
+      ${linha('Ativos (últimos 30 dias)', numero(part ? part.ativos_30d : 0))}
+      ${linha('Ativos (últimos 7 dias)', numero(part ? part.ativos_7d : 0))}
+      ${linha('Aberturas (últimos 30 dias)', numero(totalAb30))}
+      ${linha('Média de aberturas / dia', numero(mediaDia))}
+      ${linha('Contas registadas', numero(part ? part.contas : 0))}
+    </div>
+    <h2>Principais países</h2>
+    <table><tr><th>País</th><th class="r">Dispositivos</th><th class="r">%</th></tr>
+    ${topPaises.map(([p, n]) => `<tr><td><b>${esc(p)}</b></td><td class="r">${numero(n)}</td><td class="r">${pct(n, totDispP)}</td></tr>`).join('')}</table>
+    <h2>Programas mais ouvidos (período)</h2>
+    <table><tr><th>Programa</th><th class="r">Reproduções</th><th class="r">Pessoas</th></tr>
+    ${(progs || []).slice(0, 10).map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td class="r">${numero(v.n)}</td><td class="r">${numero(v.pessoas)}</td></tr>`).join('')}</table>
+    <h2>Separadores mais vistos</h2>
+    <table><tr><th>Separador</th><th class="r">Visitas</th><th class="r">Pessoas</th></tr>
+    ${(seps || []).slice(0, 8).map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td class="r">${numero(v.n)}</td><td class="r">${numero(v.pessoas)}</td></tr>`).join('')}</table>
+    <p style="margin-top:24px;font-size:11px;color:#777">Contacto comercial / parcerias: benficaindependente.app@gmail.com</p>
+  </body></html>`);
+  win.document.close();
+  setTimeout(() => win.print(), 300);
 }
 
 function usoGeral(alvo) {
@@ -2689,7 +2754,10 @@ function usoGeral(alvo) {
       <td class="direita">${numero(d.imp)}</td><td class="direita">${numero(d.alc)}</td>
       <td class="direita"><button type="button" class="botao pequeno fantasma" data-uso-dia="${esc(d.dia)}">Ver horas</button></td></tr>`;
 
-    let html = cartao('Resumo', `<div style="margin-bottom:12px">${[7, 30, 90].map(d => `<button class="botao pequeno ${d === USO_DIAS ? 'principal' : ''}" data-uso="${d}">${d} dias</button>`).join(' ')}</div>
+    let html = cartao('Resumo', `<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+      <div>${[7, 30, 90].map(d => `<button class="botao pequeno ${d === USO_DIAS ? 'principal' : ''}" data-uso="${d}">${d} dias</button>`).join(' ')}</div>
+      <button type="button" class="botao pequeno" data-mediakit>📄 Relatório Media Kit (PDF)</button>
+    </div>
       <div class="grelha">
         ${azulejo(numero(totalAberturas), 'Vezes que a app foi aberta')}
         ${azulejo(numero(pessoasDia), 'Pessoas por dia (média)')}
@@ -2697,16 +2765,6 @@ function usoGeral(alvo) {
       </div>
       <p class="suave" style="margin-top:10px">Anónimo: cada telemóvel tem um número aleatório só para contar pessoas diferentes. Não se sabe quem é.</p>`);
     html += cartao('Aberturas por dia', grafico(abrir, USO_DIAS));
-    html += cartao(`Aberturas por hora (hora de Portugal) — ${USO_HORA_MODO === 'dia' ? dataDia(USO_HORA_DIA) : nomesHoraModo[USO_HORA_MODO]}`, `
-      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px">
-        ${Object.keys(nomesHoraModo).map(k => `<button type="button" class="botao pequeno ${USO_HORA_MODO === k ? 'principal' : ''}" data-uso-hora="${k}">${nomesHoraModo[k]}</button>`).join('')}
-      </div>
-      <div style="margin-bottom:12px">${calendarioMesHtml(mapaDia || {}, USO_HORA_MES, USO_HORA_MODO === 'dia' ? USO_HORA_DIA : '', {})}</div>
-      ${totalHoras ? `<div class="graf-cal">${barrasHoras(valsHora)}</div>` : '<p class="suave">Ainda sem aberturas por hora para este filtro.</p>'}
-      ${topHoras.length ? `<div class="tabela-rolar" style="margin-top:12px"><table class="tabela tabela-numeros"><tr><th>#</th><th>Hora</th><th class="direita">Aberturas</th><th class="direita">%</th></tr>
-        ${topHoras.map((x, i) => `<tr><td><b>${i + 1}</b></td><td><b>${intervaloHora(x.h)}</b></td><td class="direita">${numero(x.v)}</td><td class="direita">${pct(x.v, totalHoras)}</td></tr>`).join('')}
-      </table></div>` : ''}`);
-    html += cartao('Ranking: Dia + Hora com mais aberturas (últimos 30 dias)', rankingDiaHoraHtml(mapaDia || {}, 15));
     html += cartao('Ranking dos dias com mais aberturas', topDias.length
       ? `<p class="suave">Os dias com mais atividade neste período — clica em "Ver horas" para abrir o detalhe hora a hora no Calendário.</p>
          <div class="tabela-rolar"><table class="tabela tabela-numeros"><tr><th>#</th><th>Dia</th><th class="direita">Aberturas</th><th class="direita">Pessoas</th><th></th></tr>
@@ -2720,15 +2778,9 @@ function usoGeral(alvo) {
     html += cartao('Separadores mais vistos', tabela(grupo('sep:'), 'Separador'));
     html += cartao('Programas mais ouvidos', tabela(grupo('prog:').slice(0, 20), 'Programa'));
     alvo.innerHTML = html;
+    const bMk = $('[data-mediakit]', alvo);
+    if (bMk) bMk.addEventListener('click', () => abrirMediaKit(part, grupo('prog:'), grupo('sep:'), abrir));
     $$('[data-uso]', alvo).forEach(b => b.addEventListener('click', () => { USO_DIAS = Number(b.dataset.uso); usoGeral(alvo); }));
-    $$('[data-uso-hora]', alvo).forEach(b => b.addEventListener('click', () => { USO_HORA_MODO = b.dataset.usoHora; usoGeral(alvo); }));
-    $$('[data-cal]', alvo).forEach(b => b.addEventListener('click', () => { USO_HORA_DIA = b.dataset.cal; USO_HORA_MODO = 'dia'; usoGeral(alvo); }));
-    $$('[data-mes]', alvo).forEach(b => b.addEventListener('click', () => {
-      const n = Number(b.dataset.mes);
-      USO_HORA_MES = n === 0 ? new Date(hoje.getFullYear(), hoje.getMonth(), 1, 12) : new Date(USO_HORA_MES.getFullYear(), USO_HORA_MES.getMonth() + n, 1, 12);
-      USO_HORA_DIA = n === 0 ? diaISO(hoje) : diaISO(new Date(USO_HORA_MES.getFullYear(), USO_HORA_MES.getMonth(), 1, 12));
-      usoGeral(alvo);
-    }));
     ligarVerHoras(alvo);
   })();
 }
@@ -3193,8 +3245,69 @@ async function ecraProgramas(alvo) {
   progDesenhar(alvo);
 }
 
+function ecraEmissao(alvo) {
+  if (CFG.modo === 'local') {
+    alvo.innerHTML = cartao('Emissão (ao vivo)', '<p class="suave">Só funciona quando entras com a tua conta (não no modo de teste).</p>');
+    return;
+  }
+  alvo.innerHTML = cartao('Emissão (ao vivo)', '<p class="suave">A carregar painel do direto…</p>');
+  (async () => {
+    let perguntas = [], sondagens = [], hdjs = [];
+    try {
+      carregar(true);
+      [perguntas, sondagens, hdjs] = await Promise.all([
+        rpcAdmin('bi_admin_perguntas').catch(() => []),
+        rpcAdmin('bi_admin_sondagens').catch(() => []),
+        rpcAdmin('bi_admin_hdj').catch(() => [])
+      ]);
+    } finally { carregar(false); }
+
+    const escolhidas = (perguntas || []).filter(p => p.estado === 'escolhida' || p.estado === 'nova').slice(0, 12);
+    const sondAtiva = (sondagens || []).find(s => s.aprovada_por && !s.fechada) || (sondagens || [])[0];
+    const hdjAtivo = (hdjs || [])[0];
+    const quadro = ler('quadro') || {};
+
+    const sondHtml = sondAtiva ? (() => {
+      const opcoes = sondAtiva.opcoes || [];
+      const tot = opcoes.reduce((n, o) => n + Number(o.votos || 0), 0);
+      return `<p style="margin:0 0 8px"><b>${esc(sondAtiva.pergunta)}</b> <span class="pilula ${sondAtiva.fechada ? '' : 'ok'}">${sondAtiva.fechada ? 'Fechada' : 'Ativa'}</span></p>
+        ${opcoes.map(o => `<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;font-size:13px"><span>${esc(o.texto)}</span><b>${numero(o.votos)} (${pct(o.votos, tot)})</b></div>
+          <div class="objetivo-barra" style="margin:2px 0 0"><i style="width:${tot ? Math.round(100 * o.votos / tot) : 0}%"></i></div></div>`).join('')}
+        <p class="mini" style="margin:8px 0 0">Total: ${numero(tot)} votos</p>`;
+    })() : '<p class="suave">Sem sondagens criadas.</p>';
+
+    const pergHtml = escolhidas.length ? escolhidas.map(p => `<div class="sondagem">
+      <div class="linha-acoes" style="justify-content:space-between"><b>${esc(p.nome)}</b>
+        <span class="pilula ${p.estado === 'escolhida' ? 'ok' : 'espera'}">${p.estado === 'escolhida' ? '⭐ Escolhida' : 'Nova'}</span></div>
+      <div style="margin:4px 0">${esc(p.texto)}</div>
+      <button type="button" class="botao pequeno fantasma" data-em-lida="${Number(p.id)}">Marcar como lida</button>
+    </div>`).join('') : '<p class="suave">Sem perguntas escolhidas ou novas.</p>';
+
+    alvo.innerHTML =
+      cartao('Controlo da emissão', `<div class="linha-acoes">
+        <button type="button" class="botao pequeno principal" data-em-atualizar>↻ Atualizar votos e perguntas</button>
+        <button type="button" class="botao pequeno" data-ir="quadro">Quadro tático${quadro.titulo ? ` (${esc(quadro.titulo)})` : ''}</button>
+        <button type="button" class="botao pequeno" data-ir="sondagens">Gerir sondagens</button>
+        <button type="button" class="botao pequeno" data-ir="mvp">Homem do jogo${hdjAtivo ? ` (${esc(hdjAtivo.titulo || hdjAtivo.jogo)})` : ''}</button>
+      </div>`) +
+      `<div class="linha-dupla" style="align-items:start">
+        <div>${cartao('Perguntas para ler no ar', pergHtml)}</div>
+        <div>${cartao('Sondagem ao vivo', sondHtml)}</div>
+      </div>`;
+
+    const bAt = $('[data-em-atualizar]', alvo);
+    if (bAt) bAt.addEventListener('click', () => ecraEmissao(alvo));
+    $$('[data-em-lida]', alvo).forEach(b => b.addEventListener('click', async () => {
+      try { carregar(true); await rpcAdmin('bi_admin_pergunta_estado', { p_id: Number(b.dataset.emLida), p_estado: 'lida' }); ecraEmissao(alvo); }
+      catch (e) { aviso(e.message, true); } finally { carregar(false); }
+    }));
+    $$('[data-ir]', alvo).forEach(b => b.addEventListener('click', () => irPara(b.dataset.ir)));
+  })();
+}
+
 ECRAS = [
   // 🔴 Direto: o que se usa durante o programa
+  { chave: 'emissao', nome: 'Emissão (ao vivo)', grupo: 'direto', desenhar: ecraEmissao },
   { chave: 'direto', nome: 'Painel do direto', grupo: 'direto', desenhar: ecraDireto },
   { chave: 'quadro', nome: 'Quadro tático', grupo: 'direto', desenhar: ecraQuadro },
   { chave: 'mvp', nome: 'Homem do jogo (MVP)', grupo: 'direto', desenhar: a => ecraVotacoes(a, 'mvp') },
@@ -3220,11 +3333,8 @@ ECRAS = [
   { chave: 'painel', nome: 'Aprovações e alertas', grupo: 'gestao', desenhar: ecraPainel },
   { chave: 'monetizacao', nome: 'Monetização', grupo: 'gestao', desenhar: ecraMonetizacao },
   { chave: 'admins', nome: 'Administradores', grupo: 'gestao', desenhar: ecraAdmins },
-  { chave: 'versoes', nome: 'Versões da app', grupo: 'gestao', desenhar: ecraVersoes },
   { chave: 'erros', nome: 'Erros da app', grupo: 'gestao', desenhar: ecraErrosApp },
   { chave: 'atividade', nome: 'Registo de atividade', grupo: 'gestao', desenhar: ecraAtividade },
-  { chave: 'gestores', nome: 'Gestores (contacto)', grupo: 'gestao', desenhar: ecraGestores },
-  { chave: 'ajuda', nome: 'Ajuda (IA)', grupo: 'gestao', desenhar: ecraAjuda },
   { chave: 'definicoes', nome: 'Definições', grupo: 'gestao', desenhar: ecraDefinicoes }
 ];
 
@@ -3479,7 +3589,7 @@ async function carregarDados() {
     PRIVADO_OK = true;   // os dados privados passaram para o Supabase
     if (CFG.modo === 'email') { try { EMAILS = await rpcAdmin('bi_admin_email_lista'); } catch (e) { EMAILS = null; } }
     const nomes = Object.keys(FICHEIROS);
-    await Promise.all(nomes.map(lerSeguro).concat([lerRuns(), contarMensagensNovas(), carregarPrivados(), contarSondagensPorAprovar()]));
+    await Promise.all(nomes.map(lerSeguro).concat([lerRuns(), contarMensagensNovas(), contarErrosAbertos(), carregarPrivados(), contarSondagensPorAprovar()]));
     await calcularAlertasDinheiro();
     // Primeira vez: se ainda não há administradores, o dono do repositório fica como dono da plataforma.
     const a = admins();
@@ -3527,7 +3637,8 @@ function pronto() {
   $('#entrar-email-botao').addEventListener('click', entrarComEmail);
   $('#entrar-primeiro').addEventListener('click', primeiroAcesso);
   $('#entrar-google').addEventListener('click', entrarComGoogle);
-  $('#entrar-esqueci').addEventListener('click', esqueciPalavra);
+  const elEsqueci = $('#entrar-esqueci');
+if (elEsqueci) elEsqueci.addEventListener('click', esqueciPalavra);
   $('#entrar-palavra').addEventListener('keydown', e => { if (e.key === 'Enter') entrarComEmail(); });
   $('#entrar-local').addEventListener('click', entrarLocal);
   $('#entrar-emergencia').addEventListener('click', () => {
