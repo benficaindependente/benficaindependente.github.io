@@ -108,7 +108,7 @@ const ecraAdeptosQuando = alvo => comAbas(alvo, 'a_quando', [
 ]);
 const ecraAdeptosQuem = alvo => comAbas(alvo, 'a_quem', [
   { id: 'origem', nome: 'De onde nos veem', icone: 'contact', desenhar: abaOrigem },
-  { id: 'idades', nome: 'Idades e aniversários', icone: 'users', desenhar: abaIdades }
+  { id: 'idades', nome: 'Idades, aniversários e sócios', icone: 'users', desenhar: abaIdades }
 ]);
 const ecraAdeptosRankings = alvo => comAbas(alvo, 'a_rank', [
   { id: 'prognosticos', nome: 'Prognósticos da época', icone: 'star', desenhar: ecraRankingAdmin },
@@ -304,6 +304,32 @@ async function abaIdades(alvo) {
   finally { carregar(false); }
   const faixas = d.faixas || [], totalContas = faixas.reduce((n, f) => n + Number(f.contas), 0) || 1;
   const hoje = (d.aniversarios || []).filter(a => a.dias_ate === 0), proximos = (d.aniversarios || []).filter(a => a.dias_ate > 0);
+  const sociosAnt = (d.socios_antiguidade || []).filter(s => Number(s.contas) > 0).sort((a, b) => Number(a.anos) - Number(b.anos));
+  const totalSociosAnt = sociosAnt.reduce((n, s) => n + Number(s.contas), 0);
+  const maxSociosAnt = Math.max(1, ...sociosAnt.map(s => Number(s.contas)));
+  const mediaSociosAnt = totalSociosAnt ? (sociosAnt.reduce((n, s) => n + Number(s.anos) * Number(s.contas), 0) / totalSociosAnt).toLocaleString('pt-PT', { maximumFractionDigits: 1 }) : '—';
+  const sociosHtml = sociosAnt.length ? `
+    <div class="grelha" style="margin-bottom:14px">
+      ${azulejo(numero(totalSociosAnt), 'Sócios com ano indicado')}
+      ${azulejo(mediaSociosAnt, 'Antiguidade média (anos)')}
+      ${azulejo(numero(sociosAnt[0].anos) + ' ano(s)', 'Menor antiguidade')}
+      ${azulejo(numero(sociosAnt[sociosAnt.length - 1].anos) + ' ano(s)', 'Maior antiguidade')}
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px">
+      ${sociosAnt.map(s => {
+        const anosTxt = Number(s.anos) === 0 ? 'Menos de 1 ano (este ano)' : `${s.anos} ${Number(s.anos) === 1 ? 'ano' : 'anos'}`;
+        const w = Math.max(4, Math.round(100 * Number(s.contas) / maxSociosAnt));
+        return `<div style="display:grid;grid-template-columns:150px 1fr 70px;align-items:center;gap:10px;font-size:13px">
+          <span><b>${esc(anosTxt)}</b></span>
+          <div class="objetivo-barra" style="margin:0"><i style="width:${w}%"></i></div>
+          <span class="direita"><b>${numero(s.contas)}</b> <span class="mini">(${pct(s.contas, totalSociosAnt)})</span></span>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="tabela-rolar"><table class="tabela tabela-numeros">
+      <tr><th>Antiguidade de sócio</th><th class="direita">Sócios</th><th class="direita">% dos sócios</th></tr>
+      ${sociosAnt.map(s => `<tr><td><b>${Number(s.anos) === 0 ? 'Este ano (0 anos)' : `${s.anos} ${Number(s.anos) === 1 ? 'ano' : 'anos'}`}</b></td><td class="direita">${numero(s.contas)}</td><td class="direita">${pct(s.contas, totalSociosAnt)}</td></tr>`).join('')}
+    </table></div>` : '<p class="suave">Ainda ninguém indicou o ano de inscrição como sócio no perfil. Assim que alguém indicar, aparece aqui automaticamente.</p>';
   alvo.innerHTML = (d.exemplo ? '<p class="aviso mau" style="margin:0 0 14px">Modo de teste: os números são de exemplo.</p>' : '') +
     cartao('Quantos anos têm os nossos adeptos', `<p class="suave">Só entram as contas que escreveram a data de nascimento (é opcional). As participações e acertos são desta época.</p>
       <div class="grelha">
@@ -329,7 +355,8 @@ async function abaIdades(alvo) {
         || '<tr><td colspan="4"><p class="suave">Ninguém faz anos nos próximos 30 dias.</p></td></tr>'}</table></div>`) +
     cartao('A mensagem que cada pessoa recebe', `<div class="mensagem" style="margin:0"><div class="mensagem-topo"><strong>🎂 Parabéns, João!</strong><span class="quando">00h01</span></div>
       <div>Hoje o dia é todo teu e, aqui no Benfica Independente, ninguém se esquece! Fazes 35 anos e ficamos mesmo contentes por te termos desse lado. Um abraço grande de toda a nossa equipa, e que venham muitas alegrias vermelhas. 🦅❤️</div></div>
-      <p class="suave" style="margin-top:10px">Há quatro textos diferentes, que se alternam de ano para ano, sempre com o nome e a idade da pessoa. A mensagem fica guardada no telemóvel: não passa por nenhum servidor.</p>`);
+      <p class="suave" style="margin-top:10px">Há quatro textos diferentes, que se alternam de ano para ano, sempre com o nome e a idade da pessoa. A mensagem fica guardada no telemóvel: não passa por nenhum servidor.</p>`) +
+    cartao('Antiguidade de sócios (anos de sócio)', `<p class="suave">Mostra apenas as antiguidades que existem nas contas registadas, de forma automática.</p>${sociosHtml}`);
 }
 
 /* ---------------------------- Evolução: gráficos ao longo do tempo ---------------------------- */
