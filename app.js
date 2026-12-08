@@ -1521,6 +1521,8 @@ function ecraPainel(alvo) {
   }));
 
   let html = `<div class="grelha">
+    <div class="azulejo" data-part="disp"><div class="num">…</div><div class="rot">Instalações (dispositivos)</div></div>
+    <div class="azulejo" data-part="contas"><div class="num">…</div><div class="rot">Utilizadores registados</div></div>
     ${azulejo(pendMim, 'À espera da tua aprovação')}
     ${azulejo(MSG_NOVAS, 'Mensagens por responder')}
     ${azulejo(totalNoAr, 'Conteúdos na app agora')}
@@ -1578,10 +1580,17 @@ function ecraPainel(alvo) {
   $$('[data-ir]', alvo).forEach(b => b.addEventListener('click', e => { e.preventDefault(); irPara(b.dataset.ir); }));
   $$('[data-criar]', alvo).forEach(b => b.addEventListener('click', () => { irPara(b.dataset.criar); editarConteudo(b.dataset.criar, null); }));
 
-  // Números das estatísticas (chegam um pouco depois).
+  // Números das estatísticas e totalizadores (chegam um pouco depois).
   (async () => {
     try {
-      const l30 = await lerEstatisticas(30);
+      const [l30, part] = await Promise.all([
+        lerEstatisticas(30),
+        typeof lerParticipantes === 'function' ? lerParticipantes().catch(() => null) : Promise.resolve(null)
+      ]);
+      const pDisp = $('[data-part="disp"] .num', alvo);
+      const pContas = $('[data-part="contas"] .num', alvo);
+      if (pDisp) pDisp.textContent = part ? numero(part.dispositivos_total) : '—';
+      if (pContas) pContas.textContent = part ? numero(part.contas) : '—';
       const desde7 = diasAtras(6);
       const l7 = l30.filter(l => String(l.dia).slice(0, 10) >= desde7);
       const s7 = somar(l7);

@@ -726,6 +726,13 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),
 /* Aviso da fase de testes e rodapé do ecrã de entrada */
 .fase-testes { margin: 10px 28px 0; padding: .55em 1em; border-radius: 12px; background: rgba(240, 180, 41, .18); border: 1px solid rgba(240, 180, 41, .5); color: #ffe6a0; font-size: .85rem; font-weight: 600; }
 @media (max-width: 800px) { .fase-testes { margin: 8px 16px 0; font-size: .78rem; } }
+
+.destaque-totais { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-bottom: 18px; }
+.destaque-card { background: radial-gradient(420px 180px at 10% -20%, rgba(229, 23, 46, .22), transparent 70%), linear-gradient(180deg, #283144, #1c2331); border: 1px solid #3c4860; border-radius: var(--raio); padding: 18px 20px; box-shadow: 0 12px 28px -16px rgba(0, 0, 0, .65); }
+.destaque-card .etq { font-size: .76rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--suave); }
+.destaque-card .valor { font-size: 2.35rem; font-weight: 900; letter-spacing: -.03em; line-height: 1.1; margin: 6px 0 6px; background: var(--grad-vermelho); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.destaque-card .sub { font-size: .84rem; color: var(--suave); }
+.destaque-card .sub b { color: var(--texto); }
 .entrar-rodape { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 16px 0 0; font-size: .78rem; }
 .entrar-rodape a, .entrar-rodape .ligacao { color: var(--suave); text-decoration: underline; }
 .entrar-rodape .ligacao { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }

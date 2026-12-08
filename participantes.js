@@ -135,6 +135,18 @@ async function abaGeral(alvo) {
   const totFusos = (d.fusos || []).reduce((n, f) => n + Number(f.total), 0);
   const totPt = (d.fusos || []).filter(f => paisDoFuso(f.fuso) === 'Portugal').reduce((n, f) => n + Number(f.total), 0);
   alvo.innerHTML = (d.exemplo ? '<p class="aviso mau" style="margin:0 0 14px">Modo de teste: os números são de exemplo.</p>' : '') +
+    `<div class="destaque-totais">
+      <div class="destaque-card">
+        <div class="etq">Instalações (dispositivos)</div>
+        <div class="valor">${numero(d.dispositivos_total)}</div>
+        <div class="sub"><b>+${numero(d.novos_hoje)}</b> hoje · <b>+${numero(d.novos_7d)}</b> em 7 dias · <b>+${numero(d.novos_30d)}</b> em 30 dias</div>
+      </div>
+      <div class="destaque-card">
+        <div class="etq">Utilizadores registados</div>
+        <div class="valor">${numero(d.contas)}</div>
+        <div class="sub"><b>${pct(d.contas, d.dispositivos_total)}</b> das instalações · <b>${numero(d.contas_com_participacao)}</b> com participação</div>
+      </div>
+    </div>` +
     cartao('Quantos somos', `<p class="suave">Contamos cada instalação da app pelo número aleatório que ela cria (não identifica a pessoa). Não dá para saber quem desinstalou: por isso falamos dos dispositivos que <b>já abriram</b> a app e dos que a abriram <b>recentemente</b>.</p>
       <div class="grelha">
         ${azulejo(numero(d.dispositivos_total), 'Dispositivos que já abriram a app')}
