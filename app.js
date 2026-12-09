@@ -3404,6 +3404,10 @@ function ecraDireto(alvo) {
   alvo.innerHTML = `<div id="jogo-hoje">${cartaoJogo(undefined).replace('Sem jogo marcado', 'A procurar o jogo…')}</div>
     <h3 class="seccao-titulo">Durante o direto</h3>
     <div class="mosaicos">
+      <button class="mosaico" id="botao-perguntas" title="Liga ou desliga o botão amarelo no ecrã inicial da app">
+        <span class="mosaico-ico">${icone('chat')}</span>
+        <span class="mosaico-txt"><b>Botão «Perguntas para o Programa»</b><span id="sub-botao-perguntas">A ver se está ligado…</span></span>
+        <span class="pilula" id="pil-botao-perguntas" style="position:absolute;top:10px;right:10px">…</span></button>
       ${mosaico('data-ir="quadro"', 'board', 'Quadro tático', 'Mostra a tática aos adeptos, ao vivo')}
       ${mosaico('data-ir="sondagens" data-aba="sond:simples" data-nova-sondagem', 'poll', 'Sondagem rápida', 'Os adeptos votam na app')}
       ${mosaico('data-ir="sondagens" data-aba="sond:fotos" data-nova-fotos', 'image', 'Sondagem com fotos', 'Escolhe jogadores, com foto e nome')}
@@ -3427,6 +3431,31 @@ function ecraDireto(alvo) {
   }));
   $$('[data-criar]', alvo).forEach(b => b.addEventListener('click', () => { irPara(b.dataset.criar); editarConteudo(b.dataset.criar, null); }));
   lerJogoDeHoje().then(g => { const c = $('#jogo-hoje', alvo); if (c) c.innerHTML = cartaoJogo(g); });
+  // Botão "Perguntas para o Programa" na app: liga/desliga (a app vê em poucos segundos)
+  const bp = $('#botao-perguntas', alvo);
+  let bpLigado = null;
+  const bpMostrar = () => {
+    const sub = $('#sub-botao-perguntas', alvo), pil = $('#pil-botao-perguntas', alvo);
+    if (bpLigado === null) return;
+    sub.textContent = bpLigado ? 'Está na app. Carrega para tirar.' : 'Não está na app. Carrega para pôr.';
+    pil.textContent = bpLigado ? 'Ligado' : 'Desligado';
+    pil.className = 'pilula' + (bpLigado ? ' ok' : '');
+    bp.style.borderColor = bpLigado ? '#ffd400' : '';
+  };
+  if (CFG.modo !== 'local' && CFG.token) {
+    rpcAdmin('bi_admin_botao_perguntas').then(r => { bpLigado = !!(r && r.ligado); bpMostrar(); })
+      .catch(() => { const s = $('#sub-botao-perguntas', alvo); if (s) s.textContent = 'Falta correr o ficheiro supabase-botao-perguntas.sql no Supabase'; });
+  } else { $('#sub-botao-perguntas', alvo).textContent = 'Só funciona com a sessão iniciada'; }
+  bp.addEventListener('click', async () => {
+    if (bpLigado === null || bp.disabled) return;
+    bp.disabled = true;
+    try {
+      const r = await rpcAdmin('bi_admin_botao_perguntas_guardar', { p_ligado: !bpLigado });
+      bpLigado = !!(r && r.ligado); bpMostrar();
+      aviso(bpLigado ? 'Botão posto na app. Aparece nos telemóveis em segundos.' : 'Botão tirado da app.');
+    } catch (e) { aviso('Não deu para mudar o botão: ' + (e.message || e), true); }
+    bp.disabled = false;
+  });
   // Quantas perguntas novas há (sem bloquear o ecrã)
   if (CFG.modo !== 'local') {
     rpcAdmin('bi_admin_perguntas').then(l => {
