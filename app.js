@@ -2052,7 +2052,17 @@ function ecraErrosApp(alvo) {
           ${e.detalhe ? `<details style="margin-top:6px"><summary class="suave" style="cursor:pointer;font-size:12px">Ver detalhe / stacktrace</summary><pre style="white-space:pre-wrap;font-size:11px;margin-top:6px;opacity:0.9">${esc(e.detalhe)}</pre></details>` : ''}
         </div>`;
       }).join('');
-      alvo.innerHTML = cartao(`Erros da app (${pendentes} em aberto · ${lista.length} total)`, itens);
+      const tratados = lista.length - pendentes;
+      const barra = tratados ? `<div style="margin-bottom:8px"><button type="button" class="botao pequeno fantasma" id="erros-limpar">Limpar os ${tratados} resolvidos</button></div>` : '';
+      alvo.innerHTML = cartao(`Erros da app (${pendentes} em aberto · ${lista.length} total)`, barra + itens);
+      const limpar = $('#erros-limpar', alvo);
+      if (limpar) limpar.addEventListener('click', async () => {
+        if (!confirm(`Apagar para sempre os ${tratados} erros já resolvidos? Os que estão em aberto ficam.`)) return;
+        try {
+          await rpcAdmin('bi_admin_erros_limpar');
+          ecraErrosApp(alvo);
+        } catch (err) { aviso(err.message || 'Não foi possível limpar (corre supabase-erros-limpar.sql).', true); }
+      });
       $$('[data-erro-id]', alvo).forEach(b => b.addEventListener('click', async () => {
         try {
           await rpcAdmin('bi_admin_erro_resolver', { p_id: Number(b.dataset.erroId), p_resolvido: b.dataset.erroRes === '1' });
