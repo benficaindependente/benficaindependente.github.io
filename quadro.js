@@ -969,8 +969,9 @@ function desenharEditorQuadro(alvo) {
     ${CFG.modo === 'local' ? '<p class="aviso mau" style="margin:0 0 8px"><b>Modo de teste:</b> podes experimentar, mas nada aparece na app. Para usar a sério entra com a tua conta.</p>' : ''}
     <div class="qb ${QUADRO_SEM_PAINEL ? 'sem-painel' : ''}">
       <section class="qb-campo-col">
+        <div style="margin:0 0 8px"><button type="button" data-auto="proximo" style="width:100%;padding:12px;border:0;border-radius:12px;background:#f5b301;color:#141414;font-weight:800;font-size:15px;cursor:pointer">🆕 PRÓXIMO JOGO</button></div>
         <div class="qb-topo">
-          <span class="qb-pill ${QUADRO_GRAV ? 'gravar' : q.visivel ? 'ok' : ''}">${QUADRO_GRAV ? '⏺ A gravar' : q.visivel ? '📡 Na app' : '⏸ Fora da app'}</span>
+          <span class="qb-pill${QUADRO_GRAV ? 'gravar' : q.visivel ? 'ok' : ''}">${QUADRO_GRAV ? '⏺ A gravar' : q.visivel ? '📡 Na app' : '⏸ Fora da app'}</span>
           <input class="qb-titulo" data-titulo maxlength="80" value="${esc(q.titulo)}" placeholder="Título (opcional) — ex.: O onze provável para Braga">
           <button class="botao" data-menu-toggle title="Esconder ou mostrar o menu">${QUADRO_SEM_PAINEL ? '☰ Menu' : '⇥ Esconder menu'}</button>
           <button class="botao" data-desfazer ${QUADRO_HIST.length ? '' : 'disabled'} title="Desfazer (Ctrl+Z)">↶</button>
@@ -1036,6 +1037,7 @@ function desenharEditorQuadro(alvo) {
     ${CFG.modo === 'local' ? '<p class="aviso mau" style="margin:0 0 6px"><b>Modo de teste:</b> nada aparece na app.</p>' : ''}
     <div class="qb palco ${cheio ? 'fs' : ''}">
       <section class="qb-campo-col">
+        <div style="margin:0 0 8px"><button type="button" data-auto="proximo" style="width:100%;padding:12px;border:0;border-radius:12px;background:#f5b301;color:#141414;font-weight:800;font-size:15px;cursor:pointer">🆕 PRÓXIMO JOGO</button></div>
         <div class="qb-topo">
           ${cheio ? '<button class="botao" data-fs-sair title="Sair do ecrã inteiro">✕</button>' : ''}
           <span class="qb-pill ${QUADRO_GRAV ? 'gravar' : q.visivel ? 'ok' : ''}">${QUADRO_GRAV ? '⏺ A gravar' : q.visivel ? '📡 Na app' : '⏸ Fora da app'}</span>
@@ -1137,6 +1139,16 @@ function desenharEditorQuadro(alvo) {
   }));
   $('[data-titulo]', alvo).addEventListener('change', ev => { q.titulo = ev.target.value.trim(); guardarQuadroEmBreve(); });
   $$('[data-auto]', alvo).forEach(b => b.addEventListener('click', async () => {
+    if (b.dataset.auto === 'proximo') {
+      if ((q.estado.pontos || []).length && !confirm('Trocar o que está no quadro pelo "Próximo jogo"?')) return;
+      carregar(true);
+      try {
+        aplicarJogo(await proximoJogoNeutro());
+        aviso('Toca num jogador encarnado para o trocar. Arrasta para mudar a posição.');
+      } catch (e) { aviso(e.message || 'Não foi possível preparar o próximo jogo.', true); }
+      finally { carregar(false); }
+      return;
+    }
     const d = await preencherComUltimoJogo(b.dataset.auto === 'benfica');
     if (d) aplicarJogo(d);
   }));
@@ -1470,7 +1482,7 @@ function desenharEditorQuadro(alvo) {
     }
     if (g) {
       QUADRO_HIST.push(JSON.stringify(q.estado));
-      arrastar = { i: Number(g.dataset.ponto) };
+      arrastar = { i: Number(g.dataset.ponto), x0: ev.clientX, y0: ev.clientY, parado: true };
       svg.setPointerCapture(ev.pointerId);
       const pt0 = q.estado.pontos[arrastar.i];
       if (pt0) amostra(arrastar.i, pt0.x, pt0.y);
@@ -1479,8 +1491,13 @@ function desenharEditorQuadro(alvo) {
   });
   svg.addEventListener('pointermove', ev => {
     if (!arrastar) return;
+    // Um toque com o dedo treme um pouco: só conta como arrastar a partir de 8 px.
+    if (arrastar.parado) {
+      if (Math.hypot(ev.clientX - arrastar.x0, ev.clientY - arrastar.y0) < 8) return;
+      arrastar.parado = false;
+    }
     const p = ponto(ev);
-    if (arrastar.nova) { arrastar.nova.x2 = r3(p.x); arrastar.nova.y2 = r3(p.y); }
+    if (arrastar.nova) {arrastar.nova.x2 = r3(p.x); arrastar.nova.y2 = r3(p.y); }
     else if (arrastar.bola) { q.estado.bola = { x: r3(p.x), y: r3(p.y) }; amostra(-1, r3(p.x), r3(p.y)); }
     else {
       const pt = q.estado.pontos[arrastar.i]; pt.x = r3(p.x); pt.y = r3(p.y); amostra(arrastar.i, pt.x, pt.y);
@@ -1492,8 +1509,37 @@ function desenharEditorQuadro(alvo) {
     svg.innerHTML = tmp.firstElementChild.innerHTML;
     guardarQuadroEmBreve();
   });
-  const largar = () => {
+  /** Escolhe no plantel quem fica nesta bolinha; se já estava em campo, trocam um com o outro. */
+  async function trocarJogador(i) {
+    const atual = q.estado.pontos[i];
+    if (!atual) return;
+    const plantel = (await lerJogadores()).filter(j => j.equipa === 'Equipa principal');
+    const emCampo = new Set(q.estado.pontos.filter(p => p.c === 'v').map(p => p.nome));
+    janelaPart('Quem joga no lugar de ' + (atual.nome || 'este jogador') + '?',
+      `<div class="q-convocados">${plantel.map((j, k) => `<button type="button" class="q-convocado" data-escolher="${k}" style="background:none;border:0;color:inherit;cursor:pointer">${fotoRedonda(j.foto, j.nome, 54)}<span>${esc(j.nome)}</span><small>${emCampo.has(String(j.nome).slice(0, 14)) ? 'em campo' : esc(j.numero || '')}</small></button>`).join('')}</div>`, 620);
+    const fundo = $$('.fundo-modal').pop();
+    fundo.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-escolher]');
+      if (!b) return;
+      const j = plantel[Number(b.dataset.escolher)];
+      const nome = String(j.nome).slice(0, 14);
+      mudar(() => {
+        const outro = q.estado.pontos.find(p => p.c === 'v' && p !== atual && p.nome === nome);
+        if (outro) Object.assign(outro, { nome: atual.nome, n: atual.n, foto: atual.foto });
+        Object.assign(atual, { nome, n: String(j.numero || '').slice(0, 3), foto: j.foto || '' });
+      });
+      fundo.remove();
+    });
+  }
+  const largar = ev => {
     if (!arrastar) return;
+    if (arrastar.parado && ev.type === 'pointerup' && (q.estado.jogo || {}).id === 'proximo' && (q.estado.pontos[arrastar.i] || {}).c === 'v') {
+      const i = arrastar.i;
+      arrastar = null;
+      QUADRO_HIST.pop();
+      trocarJogador(i);
+      return;
+    }
     const n = arrastar.nova;
     if (n && Math.hypot((n.x2 - n.x1) * RL, (n.y2 - n.y1) * RW) < 1.5) { q.estado.linhas.pop(); QUADRO_HIST.pop(); }
     if (arrastar.bola) {
@@ -1995,6 +2041,24 @@ async function onzeDoUltimoJogo(soBenfica) {
     } catch (e) { /* tenta o jogo anterior */ }
   }
   throw new Error('Ainda não há onzes disponíveis (nem neste jogo, nem nos anteriores).');
+}
+
+/**
+ * Quadro neutro para o próximo jogo: o último onze do Benfica (dá para trocar com um toque)
+ * e 11 adversários sem nome, sem equipa definida.
+ */
+async function proximoJogoNeutro() {
+  const d = await onzeDoUltimoJogo(true);
+  const nossos = d.pontos.filter(p => p.c === 'v');
+  const deles = nossos.map(p => ({ c: 'b', x: Math.round((1 - p.x) * 1000) / 1000, y: Math.round((1 - p.y) * 1000) / 1000, n: '', nome: '', foto: '' }));
+  const pontos = [...nossos, ...deles];
+  afastarSobrepostos(pontos, 10);
+  return {
+    pontos, inicial: { v: JSON.parse(JSON.stringify(nossos)), b: JSON.parse(JSON.stringify(deles)) },
+    suplentes: { v: d.suplentes.v, b: [], equipaB: 'Adversário' }, eventos: [],
+    bancos: { v: [], b: [], equipaB: 'Adversário' },
+    titulo: 'Próximo jogo', jogo: { id: 'proximo', nome: 'Próximo jogo', data: '' }
+  };
 }
 
 /** Pede confirmação e devolve o quadro preenchido (ou null se o administrador desistir). */
