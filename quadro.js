@@ -613,10 +613,11 @@ let QUADRO_PLAY = null;   // { j, raf, t } enquanto uma jogada passa
 function jogadasDoJogo(jogo) { const j = (QUADRO_MOM.jogos || {})[chaveMomentos(jogo)]; return (j && j.jogadas) || []; }
 
 function pararJogada() {
-  if (!QUADRO_PLAY) return;
-  cancelAnimationFrame(QUADRO_PLAY.raf);
-  clearTimeout(QUADRO_PLAY.t);
-  QUADRO_PLAY = null;
+  if (QUADRO_PLAY) {
+    cancelAnimationFrame(QUADRO_PLAY.raf);
+    clearTimeout(QUADRO_PLAY.t);
+    QUADRO_PLAY = null;
+  }
   // A app deixa de passar a jogada e fica com o campo como está aqui.
   if (QUADRO && QUADRO.estado.jogada) { QUADRO.estado.jogada = null; guardarQuadro(); }
 }
@@ -952,7 +953,7 @@ function desenharEditorQuadro(alvo) {
       ${jogadas.length ? jogadas.map(j => `<div class="qb-mom"><button class="botao" data-jog-play="${esc(j.id)}">▶ ${esc(j.nome)}</button>
         <button class="botao" data-jog-loop="${esc(j.id)}" title="Repetir sem parar">🔁</button>
         <button class="botao perigo" data-jog-x="${esc(j.id)}" title="Apagar">✕</button></div>`).join('') : '<p class="suave mini">Ainda nenhuma.</p>'}
-      ${QUADRO_PLAY ? '<button class="botao perigo qb-grande" data-jog-parar>⏹ Parar a jogada</button>' : ''}</div>`;
+      ${QUADRO_PLAY || q.estado.jogada ? '<button class="botao perigo qb-grande" data-jog-parar>⏹ Parar a jogada</button>' : ''}</div>`;
   const tabApp = `
     <div class="qb-sec">
       <div class="q-estado ${q.visivel ? 'ok' : ''}">${q.visivel
@@ -978,7 +979,7 @@ function desenharEditorQuadro(alvo) {
         <div class="q-campo">${quadroSvg(q.estado)}</div>
         ${barraMinutos}
         <div class="qb-momentos"><b>Momentos</b>${botoesMom}</div>
-        ${jogadas.length ? `<div class="qb-momentos"><b>Jogadas</b>${botoesJog}${QUADRO_PLAY ? '<button class="qb-jog-btn" data-jog-parar>⏹ Parar</button>' : ''}</div>` : ''}
+        ${jogadas.length ? `<div class="qb-momentos"><b>Jogadas</b>${botoesJog}${QUADRO_PLAY || q.estado.jogada ? '<button class="qb-jog-btn" data-jog-parar>⏹ Parar</button>' : ''}</div>` : ''}
       </section>
       <aside class="qb-painel">
         <nav class="qb-abas">${abaB('campo', '🎯 Campo')}${abaB('jogo', '⚽ Jogo')}${abaB('guardar', '💾 Guardar')}${abaB('jogadas', '🎬 Jogadas')}${abaB('app', '📡 App')}</nav>
@@ -1027,7 +1028,7 @@ function desenharEditorQuadro(alvo) {
       <nav class="qb-gav-abas">${gavAba('tempo', '⏱ Linha do tempo')}${gavAba('jogos', '⚽ Jogos')}${gavAba('jogadas', `🎬 Jogadas (${jogadas.length})`)}${gavAba('momentos', `💾 Momentos (${momentos.length})`)}</nav>
       ${linhaGav('tempo', '⏱ Linha do tempo', barraMinutos)}
       ${linhaGav('jogos', '⚽ Jogos', `<div class="qb-gav-rolar">${jogosGrelha}</div>`)}
-      ${linhaGav('jogadas', '🎬 Jogadas', `<div class="qb-gav-rolar">${gravarBotao}${botoesJog || '<span class="qb-mom-vazio">Ainda sem jogadas gravadas neste jogo.</span>'}${QUADRO_PLAY ? '<button class="qb-jog-btn" data-jog-parar>⏹ Parar</button>' : ''}</div>`)}
+      ${linhaGav('jogadas', '🎬 Jogadas', `<div class="qb-gav-rolar">${gravarBotao}${botoesJog || '<span class="qb-mom-vazio">Ainda sem jogadas gravadas neste jogo.</span>'}${QUADRO_PLAY || q.estado.jogada ? '<button class="qb-jog-btn" data-jog-parar>⏹ Parar</button>' : ''}</div>`)}
       ${linhaGav('momentos', '💾 Momentos', `<div class="qb-gav-rolar">${botoesMom}</div>`)}
     </div>`;
   const htmlPalco = `
@@ -1367,6 +1368,8 @@ function desenharEditorQuadro(alvo) {
        <p class="suave">Confirma no telemóvel abaixo se está tudo bem.${CFG.modo === 'local' ? ' <b>Modo de teste:</b> nada vai aparecer na app.' : ''}</p>
        <div class="prev-pequena">${prevQuadro(q.estado, q.titulo)}</div>`, 'Sim, pôr na app', 'Ainda não')) return;
     if (!ligar && !confirm('Tirar o quadro da app? (o desenho fica guardado aqui)')) return;
+    // Ao tirar da app, a jogada em repetição também acaba.
+    if (!ligar) { pararJogada(); q.estado.jogada = null; }
     q.visivel = ligar;
     await guardarQuadro();
     desenharEditorQuadro(alvo);
