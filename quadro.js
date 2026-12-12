@@ -2010,3 +2010,50 @@ async function preencherComUltimoJogo(soBenfica) {
     return null;
   } finally { carregar(false); }
 }
+
+/* ---------- Aviso em todos os ecrãs: o quadro está na app e qualquer administrador o pode tirar ---------- */
+function mostrarFaixaQuadro(visivel, por) {
+  const f = $('#quadro-na-app');
+  if (!f) return;
+  f.classList.toggle('escondido', !visivel);
+  f.querySelector('span').textContent = `📡 O quadro tático está na app${por ? ' (última alteração: ' + nomeGestor(por) + ')' : ''}.`;
+}
+
+function pararSemGuardar() {
+  if (!QUADRO_PLAY) return;
+  cancelAnimationFrame(QUADRO_PLAY.raf);
+  clearTimeout(QUADRO_PLAY.t);
+  QUADRO_PLAY = null;
+}
+
+async function vigiarQuadro() {
+  if (document.hidden || CFG.modo === 'local' || !CFG.token || !souAdmin()) return;
+  let r;
+  try { r = await rpcAdmin('bi_admin_quadro'); } catch (e) { return; }
+  if (!r) return;
+  // Se outro administrador mexeu, atualiza esta sessão (para não voltar a pôr na app o que já saiu).
+  if (QUADRO && r.versao > QUADRO.versao && !QUADRO_A_ENVIAR && !QUADRO_TIMER && !QUADRO_GRAV) {
+    pararSemGuardar();
+    QUADRO = { estado: r.estado || { pontos: [], linhas: [] }, visivel: !!r.visivel, titulo: r.titulo || '', versao: r.versao };
+    if (ECRAS_ATIVO === 'quadro') desenharEcra();
+  }
+  mostrarFaixaQuadro(!!r.visivel, r.por);
+}
+
+async function tirarQuadroDaApp() {
+  if (!confirm('Tirar o quadro tático da app?')) return;
+  try {
+    const r = await rpcAdmin('bi_admin_quadro');
+    pararSemGuardar();
+    const estado = r.estado || { pontos: [], linhas: [] };
+    estado.jogada = null;
+    await rpcAdmin('bi_admin_quadro_guardar', { p_estado: estado, p_visivel: false, p_titulo: r.titulo || '' });
+    QUADRO = null;
+    mostrarFaixaQuadro(false);
+    if (ECRAS_ATIVO === 'quadro') desenharEcra();
+    aviso('O quadro saiu da app.');
+  } catch (e) { aviso('Não foi possível tirar o quadro: ' + e.message, true); }
+}
+
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#quadro-tirar')) tirarQuadroDaApp(); });
+setInterval(vigiarQuadro, 8000);
