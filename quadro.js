@@ -398,6 +398,24 @@ const CSS_BANCA = `
 .qb-jogo-btn.ativo{background:#e21227;border-color:#ff6070;color:#fff}.qb-jogo-btn.ativo b,.qb-jogo-btn.ativo i{color:#fff}
 @media (max-width:1100px){.qb.palco .qb-abre .tx{display:none}.qb.palco .qb-abre{padding:0 12px}.qb.palco{grid-template-columns:minmax(0,1fr) 128px}}
 .qb-topo .botao{padding:.4em .7em;min-height:36px}
+/* No ecrã do quadro o campo manda: sai o que é repetido ou é só texto. */
+body:has(.qb) #fase-testes,body:has(.qb) #quadro-na-app{display:none}
+body:has(.qb) .topo{padding-top:6px;padding-bottom:6px;min-height:0}
+body:has(.qb) .topo h2{font-size:1rem}
+/* As mensagens passam por cima, em baixo, sem empurrar o campo. */
+body:has(.qb) #aviso{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:130;margin:0;max-width:88vw;background:#12301f;pointer-events:none}
+body:has(.qb) #aviso.mau{background:#3a1218}
+body:has(.qb) #aviso.escondido{display:none}
+/* Modo tablet: linhas sem nada dentro não ocupam espaço. */
+.qb.palco .qb-gav-linha[data-sec="tempo"]:not(:has(.qb-minutos)),.qb.palco .qb-gav-linha[data-sec="momentos"]:has(.qb-mom-vazio){display:none!important}
+body:has(.qb) .subnav{margin-top:6px;margin-bottom:8px}
+body:has(.qb) .subnav button,body:has(.qb) .subnav a{padding-top:5px;padding-bottom:5px}
+.qb-topo .qb-prox{flex:0 0 auto;background:#f5b301;border-color:#f5b301;color:#141414;font-weight:800;white-space:nowrap}
+.qb .qb-minutos{flex-direction:row;align-items:center;gap:10px;padding:5px 8px}
+.qb .qb-min-linha{flex:0 1 260px;min-width:180px;gap:6px}
+.qb .qb-min-linha>b{font-size:14px}
+.qb .qb-min-evs{flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;max-height:none}
+.qb .qb-ev{min-height:32px}
 .qb .q-campo{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0;max-width:none;margin:0}
 .qb .q-campo svg{width:100%;height:100%;max-height:100%;touch-action:none;-webkit-user-select:none;user-select:none}
 .qb-momentos{display:flex;align-items:center;gap:8px;overflow-x:auto;flex:0 0 auto;padding:2px 0 4px}
@@ -884,7 +902,7 @@ function desenharEditorQuadro(alvo) {
   const minAtual = q.estado.momento == null ? 0 : Number(q.estado.momento);
   const maxMin = Math.max(90, ...eventosJogo.map(e => Number(e.min) || 0));
   const barraMinutos = eventosJogo.length ? `<div class="qb-minutos">
-      <div class="qb-min-linha"><b>⏱ Minuto</b><input type="range" class="qb-slider" data-slider-min min="0" max="${maxMin}" step="1" value="${minAtual}">
+      <div class="qb-min-linha"><b title="Minuto">⏱</b><input type="range" class="qb-slider" data-slider-min min="0" max="${maxMin}" step="1" value="${minAtual}">
         <span class="qb-min-val" data-min-val>${minAtual}'</span><button class="botao" data-min="0" title="Voltar ao onze inicial">Início</button></div>
       <div class="qb-min-evs">${eventosJogo.map(e => {
         const vermelho = e.tipo === 'vermelho';
@@ -892,7 +910,7 @@ function desenharEditorQuadro(alvo) {
         const txt = vermelho ? `${esc(e.sai)}` : `${esc(e.sai)} → ${esc(e.entra)}`;
         return `<button class="qb-ev ${q.estado.momento != null && Number(e.min) === minAtual ? 'ativo' : ''} ${vermelho ? 'verm' : ''}" data-min="${esc(e.min)}" title="${vermelho ? 'Expulsão' : 'Substituição'} aos ${esc(e.min)}'">
           <b>${esc(e.min)}'</b> ${vermelho ? '🟥' : '🔄'} ${lado} ${txt}</button>`; }).join('')}</div></div>`
-    : `<div class="qb-minutos vazio">⏱ Para teres as <b>substituições por minuto</b>, escolhe um jogo no separador <b>⚽ Jogo</b>.</div>`;
+    : '';
   const jogadas = jogadasDoJogo(jogoPrep);
   const botoesJog = jogadas.map(j => `<button class="qb-jog-btn ${QUADRO_PLAY && QUADRO_PLAY.j.id === j.id ? 'tocar' : ''}" data-jog-play="${esc(j.id)}" title="${esc(j.nome)}">▶ ${esc(j.nome)}</button><button class="qb-jog-btn rep" data-jog-loop="${esc(j.id)}" title="Repetir sem parar">🔁</button>`).join('');
   const formacoes = c => Object.keys(FORMACOES).map(f => `<button class="botao pequeno" data-form="${c}:${f}">${f}</button>`).join('');
@@ -966,12 +984,11 @@ function desenharEditorQuadro(alvo) {
     <p class="suave qb-ajuda" data-guardado>${q.guardadoTxt || ''}</p>`;
   const corpoAba = aba === 'jogo' ? tabJogo : aba === 'guardar' ? tabGuardar : aba === 'jogadas' ? tabJogadas : aba === 'app' ? tabApp : tabCampo;
   const htmlNormal = `
-    ${CFG.modo === 'local' ? '<p class="aviso mau" style="margin:0 0 8px"><b>Modo de teste:</b> podes experimentar, mas nada aparece na app. Para usar a sério entra com a tua conta.</p>' : ''}
     <div class="qb ${QUADRO_SEM_PAINEL ? 'sem-painel' : ''}">
       <section class="qb-campo-col">
-        <div style="margin:0 0 8px"><button type="button" data-auto="proximo" style="width:100%;padding:12px;border:0;border-radius:12px;background:#f5b301;color:#141414;font-weight:800;font-size:15px;cursor:pointer">🆕 PRÓXIMO JOGO</button></div>
         <div class="qb-topo">
-          <span class="qb-pill${QUADRO_GRAV ? 'gravar' : q.visivel ? 'ok' : ''}">${QUADRO_GRAV ? '⏺ A gravar' : q.visivel ? '📡 Na app' : '⏸ Fora da app'}</span>
+          <button class="botao qb-prox" data-auto="proximo" title="Preparar o próximo jogo">🆕 Próximo</button>
+          <span class="qb-pill${QUADRO_GRAV ? 'gravar' : q.visivel ? 'ok' : ''}">${QUADRO_GRAV ? '⏺ A gravar' : q.visivel ? '📡 Na app' : CFG.modo === 'local' ? 'Teste' : '⏸ Fora da app'}</span>
           <input class="qb-titulo" data-titulo maxlength="80" value="${esc(q.titulo)}" placeholder="Título (opcional) — ex.: O onze provável para Braga">
           <button class="botao" data-menu-toggle title="Esconder ou mostrar o menu">${QUADRO_SEM_PAINEL ? '☰ Menu' : '⇥ Esconder menu'}</button>
           <button class="botao" data-desfazer ${QUADRO_HIST.length ? '' : 'disabled'} title="Desfazer (Ctrl+Z)">↶</button>
@@ -980,7 +997,7 @@ function desenharEditorQuadro(alvo) {
         </div>
         <div class="q-campo">${quadroSvg(q.estado)}</div>
         ${barraMinutos}
-        <div class="qb-momentos"><b>Momentos</b>${botoesMom}</div>
+        ${momentos.length ? `<div class="qb-momentos"><b>Momentos</b>${botoesMom}</div>` : ''}
         ${jogadas.length ? `<div class="qb-momentos"><b>Jogadas</b>${botoesJog}${QUADRO_PLAY || q.estado.jogada ? '<button class="qb-jog-btn" data-jog-parar>⏹ Parar</button>' : ''}</div>` : ''}
       </section>
       <aside class="qb-painel">
@@ -1034,13 +1051,12 @@ function desenharEditorQuadro(alvo) {
       ${linhaGav('momentos', '💾 Momentos', `<div class="qb-gav-rolar">${botoesMom}</div>`)}
     </div>`;
   const htmlPalco = `
-    ${CFG.modo === 'local' ? '<p class="aviso mau" style="margin:0 0 6px"><b>Modo de teste:</b> nada aparece na app.</p>' : ''}
     <div class="qb palco ${cheio ? 'fs' : ''}">
       <section class="qb-campo-col">
-        <div style="margin:0 0 8px"><button type="button" data-auto="proximo" style="width:100%;padding:12px;border:0;border-radius:12px;background:#f5b301;color:#141414;font-weight:800;font-size:15px;cursor:pointer">🆕 PRÓXIMO JOGO</button></div>
         <div class="qb-topo">
+          <button class="botao qb-prox" data-auto="proximo" title="Preparar o próximo jogo">🆕 Próximo</button>
           ${cheio ? '<button class="botao" data-fs-sair title="Sair do ecrã inteiro">✕</button>' : ''}
-          <span class="qb-pill ${QUADRO_GRAV ? 'gravar' : q.visivel ? 'ok' : ''}">${QUADRO_GRAV ? '⏺ A gravar' : q.visivel ? '📡 Na app' : '⏸ Fora da app'}</span>
+          <span class="qb-pill ${QUADRO_GRAV ? 'gravar' : q.visivel ? 'ok' : ''}">${QUADRO_GRAV ? '⏺ A gravar' : q.visivel ? '📡 Na app' : CFG.modo === 'local' ? 'Teste' : '⏸ Fora da app'}</span>
           <input class="qb-titulo" data-titulo maxlength="80" value="${esc(q.titulo)}" placeholder="Título (opcional)">
           <button class="botao" data-desfazer ${QUADRO_HIST.length ? '' : 'disabled'} title="Desfazer">↶</button>
           <button class="botao" data-refazer ${QUADRO_REFAZER.length ? '' : 'disabled'} title="Refazer">↷</button>
