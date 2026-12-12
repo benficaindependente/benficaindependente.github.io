@@ -65,20 +65,24 @@
 /* Telemóvel e tablet, ao alto ou deitado: Voltar em baixo à direita, Ajuda passa para a esquerda. */
 @media (max-width:1100px),(pointer:coarse){
   .topo .topo-logo{display:inline-flex}
-  .nav-voltar{display:inline-flex;align-items:center;gap:6px;position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:110;height:46px;padding:0 18px 0 14px;border-radius:23px;border:1px solid #4a5566;background:#232b36;color:#fff;font:inherit;font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.5)}
-  .ajuda-fab{right:auto;left:14px;bottom:72px}
+  .nav-voltar{display:inline-flex;align-items:center;gap:6px;position:fixed;right:calc(14px + env(safe-area-inset-right));bottom:calc(40px + env(safe-area-inset-bottom));z-index:110;height:46px;padding:0 18px 0 14px;border-radius:23px;border:1px solid #4a5566;background:#232b36;color:#fff;font:inherit;font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+  .ajuda-fab{right:auto;left:calc(14px + env(safe-area-inset-left));bottom:72px}
   .qb .nav-logo{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;background:none;border:0;padding:0;cursor:pointer}
   .qb .nav-logo img{width:32px;height:32px;border-radius:8px}
-  body:has(.qb.palco) .qb-trilho,body:has(.qb:not(.palco)) .qb-corpo{padding-bottom:56px}
+  body:has(.qb.palco) .qb-trilho,body:has(.qb:not(.palco)) .qb-corpo{padding-bottom:80px}
 }
 @media (max-width:860px){
   .nav-voltar{bottom:calc(var(--altura-baixo) + 14px + env(safe-area-inset-bottom))}
   .ajuda-fab{right:auto;left:14px;bottom:calc(var(--altura-baixo) + 14px + env(safe-area-inset-bottom))}
-  body:has(.qb.fs) .nav-voltar{bottom:8px}
+  body:has(.qb.fs) .nav-voltar{bottom:calc(40px + env(safe-area-inset-bottom))}
 }
+/* Ecrã inteiro: nada fica por trás dos botões ou da barra de gestos do aparelho. */
+body .qb.palco.fs{box-sizing:border-box;padding-bottom:calc(8px + env(safe-area-inset-bottom));padding-left:calc(8px + env(safe-area-inset-left));padding-right:calc(8px + env(safe-area-inset-right))}
 /* Quadro ao alto: as ferramentas acabam acima do Voltar, sem ficarem por baixo dele. */
 @media (orientation:portrait) and (max-width:860px){
-  body .qb.palco.fs .qb-trilho{grid-auto-rows:52px;align-content:start;padding-bottom:56px}
+  body .qb.palco.fs .qb-trilho{grid-auto-rows:50px;align-content:start;padding-bottom:56px}
+  /* Ao alto, o Voltar ocupa o lugar livre ao lado do "Tirar", bem acima da barra do telemóvel. */
+  body:has(.qb.fs) .nav-voltar{right:calc(8px + env(safe-area-inset-right));bottom:calc(64px + env(safe-area-inset-bottom));width:68px;height:50px;padding:0;justify-content:center;border-radius:14px;font-size:12px;gap:2px}
 }`;
   document.head.appendChild(estilo);
 
