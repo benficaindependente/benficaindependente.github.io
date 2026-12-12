@@ -1055,7 +1055,7 @@ function desenharEditorQuadro(alvo) {
       <section class="qb-campo-col">
         <div class="qb-topo">
           <button class="botao qb-prox" data-auto="proximo" title="Preparar o próximo jogo">🆕 Próximo</button>
-          ${cheio ? '<button class="botao" data-fs-sair title="Sair do ecrã inteiro">✕</button>' : ''}
+          ${cheio ? '<button type="button" class="nav-logo" data-nav-inicio title="Início"><img src="icone-192.png" alt="Início"></button>' : ''}
           <span class="qb-pill ${QUADRO_GRAV ? 'gravar' : q.visivel ? 'ok' : ''}">${QUADRO_GRAV ? '⏺ A gravar' : q.visivel ? '📡 Na app' : CFG.modo === 'local' ? 'Teste' : '⏸ Fora da app'}</span>
           <input class="qb-titulo" data-titulo maxlength="80" value="${esc(q.titulo)}" placeholder="Título (opcional)">
           <button class="botao" data-desfazer ${QUADRO_HIST.length ? '' : 'disabled'} title="Desfazer">↶</button>
