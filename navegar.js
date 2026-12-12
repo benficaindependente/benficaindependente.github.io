@@ -75,6 +75,10 @@
   .nav-voltar{bottom:calc(var(--altura-baixo) + 14px + env(safe-area-inset-bottom))}
   .ajuda-fab{right:auto;left:14px;bottom:calc(var(--altura-baixo) + 14px + env(safe-area-inset-bottom))}
   body:has(.qb.fs) .nav-voltar{bottom:8px}
+}
+/* Quadro ao alto: as ferramentas acabam acima do Voltar, sem ficarem por baixo dele. */
+@media (orientation:portrait) and (max-width:860px){
+  body .qb.palco.fs .qb-trilho{grid-auto-rows:52px;align-content:start;padding-bottom:56px}
 }`;
   document.head.appendChild(estilo);
 
