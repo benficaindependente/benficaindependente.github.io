@@ -1160,7 +1160,7 @@ function desenharEditorQuadro(alvo) {
       carregar(true);
       try {
         aplicarJogo(await proximoJogoNeutro());
-        aviso('Toca num jogador encarnado para o trocar. Arrasta para mudar a posição.');
+        aviso('Toca num encarnado para o trocar, ou num adversário para lhe dar nome. Arrasta para mudar a posição.');
       } catch (e) { aviso(e.message || 'Não foi possível preparar o próximo jogo.', true); }
       finally { carregar(false); }
       return;
@@ -1554,6 +1554,15 @@ function desenharEditorQuadro(alvo) {
       arrastar = null;
       QUADRO_HIST.pop();
       trocarJogador(i);
+      return;
+    }
+    // No próximo jogo, tocar num adversário serve para lhe escrever o nome.
+    if (arrastar.parado && ev.type === 'pointerup' && (q.estado.jogo || {}).id === 'proximo' && (q.estado.pontos[arrastar.i] || {}).c === 'b') {
+      const adv = q.estado.pontos[arrastar.i];
+      arrastar = null;
+      QUADRO_HIST.pop();
+      const nome = prompt('Nome deste adversário:', adv.nome || '');
+      if (nome !== null) mudar(() => { adv.nome = nome.trim().slice(0, 14); });
       return;
     }
     const n = arrastar.nova;
