@@ -781,6 +781,7 @@ async function sugerirOnzeAutomatico() {
       QUADRO.estado.eventos = d.eventos;
       QUADRO.estado.bancos = d.bancos;
       QUADRO.estado.jogo = d.jogo;
+      QUADRO.estado.jogada = null;   // jogo novo: a jogada antiga não passa para este
       QUADRO.estado.momento = null;
       QUADRO.titulo = d.titulo;
       await guardarQuadro();
@@ -1162,6 +1163,7 @@ function desenharEditorQuadro(alvo) {
       q.estado.eventos = d.eventos;
       q.estado.bancos = d.bancos;
       q.estado.jogo = d.jogo;
+      q.estado.jogada = null;
       q.estado.momento = null;
       q.titulo = d.titulo;
     });
@@ -1333,6 +1335,7 @@ function desenharEditorQuadro(alvo) {
         q.estado.bola = null;
         q.estado.bancos = null;
         q.estado.jogo = null;
+        q.estado.jogada = null;
         q.estado.momento = null;
       }
       q.estado.linhas = [];
@@ -1368,8 +1371,8 @@ function desenharEditorQuadro(alvo) {
        <p class="suave">Confirma no telemóvel abaixo se está tudo bem.${CFG.modo === 'local' ? ' <b>Modo de teste:</b> nada vai aparecer na app.' : ''}</p>
        <div class="prev-pequena">${prevQuadro(q.estado, q.titulo)}</div>`, 'Sim, pôr na app', 'Ainda não')) return;
     if (!ligar && !confirm('Tirar o quadro da app? (o desenho fica guardado aqui)')) return;
-    // Ao tirar da app, a jogada em repetição também acaba.
-    if (!ligar) { pararJogada(); q.estado.jogada = null; }
+    // Ao pôr ou tirar da app, nunca fica uma jogada antiga: só passa quando alguém carrega em ▶ ou 🔁.
+    pararJogada(); q.estado.jogada = null;
     q.visivel = ligar;
     await guardarQuadro();
     desenharEditorQuadro(alvo);
