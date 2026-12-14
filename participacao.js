@@ -256,9 +256,14 @@ function ecraParticipacao(alvo, quais) {
     }));
     $$('[data-quiz-agora]', alvo).forEach(b => b.addEventListener('click', async () => {
       if (!confirm('Enviar esta pergunta já para os telemóveis?')) return;
+      const id = b.dataset.quizAgora;
+      const q = quiz.find(x => String(x.id) === String(id));
       const envios = Object.assign({}, envioQuiz.envios);
-      envios[b.dataset.quizAgora] = agoraISO();
-      if (await guardarQuizEnvio({ envios }, 'Plataforma: enviar o quiz agora')) redesenhar();
+      envios[id] = agoraISO();
+      if (await guardarQuizEnvio({ envios }, 'Plataforma: enviar o quiz agora')) {
+        if (typeof enviarPush === 'function') enviarPush('quiz', '🧠 Quiz do BI', q ? q.pergunta : 'Nova pergunta do Quiz do BI!', id);
+        redesenhar();
+      }
     }));
     $$('[data-quiz-planear]', alvo).forEach(b => b.addEventListener('click', async () => {
       const id = b.dataset.quizPlanear;

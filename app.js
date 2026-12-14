@@ -2251,6 +2251,21 @@ function ecraGestores(alvo) {
 /* ============================ Ajuda com IA (assistente) ============================ */
 
 const URL_ASSISTENTE = `${SUPABASE_URL}/functions/v1/bi-assistente`;
+const URL_PUSH = `${SUPABASE_URL}/functions/v1/bi-push`;
+
+/** Envia uma notificação push imediata para os telemóveis (não bloqueia se a função ainda não existir). */
+async function enviarPush(tipo, titulo, texto, id) {
+  if (CFG.modo === 'local' || !CFG.token) return;
+  try {
+    const cab = { 'apikey': SUPABASE_CHAVE, 'Content-Type': 'application/json' };
+    if (CFG.modo === 'email') { await renovarSessao(); cab['Authorization'] = 'Bearer ' + CFG.token; }
+    await fetch(URL_PUSH, {
+      method: 'POST',
+      headers: cab,
+      body: JSON.stringify({ gh: CFG.token, tipo, titulo, texto: texto || '', id: id ? String(id) : '' })
+    });
+  } catch (e) { /* silencioso: não impede de gravar */ }
+}
 const AJUDA = [];   // conversa desta sessão: { eu: true|false, texto }
 let AJUDA_OCUPADO = false;
 const AJUDA_SUGESTOES = [
@@ -2479,6 +2494,7 @@ async function novaSondagem() {
   try {
     carregar(true);
     await rpcAdmin('bi_admin_sondagem_criar', { p_pergunta: v.pergunta, p_opcoes: opcoes, p_fecha: v.fecha ? new Date(v.fecha).toISOString() : null });
+    if (TESTE) enviarPush('sondagem', '📊 Nova sondagem do BI', v.pergunta, 'sondagem');
     aviso(TESTE ? 'Sondagem publicada.' : 'Sondagem enviada. Falta a aprovação de outro administrador.');
   } catch (e) { aviso(e.message, true); } finally { carregar(false); }
   if (ECRAS_ATIVO === 'sondagens') redesenhar();
@@ -2566,7 +2582,10 @@ function ecraVotacoes(alvo, modo) {
       const ok = await perguntar('Aprovar e publicar?',
         `<p>Com a tua aprovação a sondagem <b>aparece logo no topo do Início</b> da app${x.fecha ? ` e fica aberta até <b>${esc(fimTexto(x.fecha))}</b>` : ''}.</p>
          <div class="prev-pequena">${prevDe(x)}</div>`, 'Sim, publicar', 'Cancelar');
-      if (ok) acao('bi_admin_sondagem_aprovar', b.dataset.aprovarS, 'Aprovada: já está na app.');
+      if (ok) {
+        await acao('bi_admin_sondagem_aprovar', b.dataset.aprovarS, 'Aprovada: já está na app.');
+        enviarPush('sondagem', '📊 Nova sondagem do BI', x.pergunta, x.id);
+      }
     }));
     $$('[data-fechar-hdj]', alvo).forEach(b => b.addEventListener('click', async () => {
       const ok = await perguntar('Terminar a votação?',

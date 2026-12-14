@@ -1403,6 +1403,9 @@ function desenharEditorQuadro(alvo) {
     pararJogada(); q.estado.jogada = null;
     q.visivel = ligar;
     await guardarQuadro();
+    if (ligar && typeof enviarPush === 'function') {
+      enviarPush('quadro', '📋 Quadro tático em direto', q.titulo || 'Os treinadores estão a mexer no quadro tático. Abre para ver!', 'quadro');
+    }
     desenharEditorQuadro(alvo);
   }));
 
