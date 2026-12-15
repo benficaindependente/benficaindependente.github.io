@@ -126,11 +126,20 @@ function paraCampoData(ms) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+let QUIZ_TEMA_FILTRO = 'todas';
+
 function cartaoQuiz(perguntas, cfg) {
   const modo = cfg.modo === 'manual' ? 'manual' : 'auto';
   const proximo = slotsQuiz(cfg, 1)[0];
-  const lista = (perguntas || []).slice().sort((a, b) => Number(b.quando) - Number(a.quando)).slice(0, 15);
-  const blocos = lista.map(q => {
+  const todas = (perguntas || []).slice().sort((a, b) => Number(a.quando) - Number(b.quando));
+  const temas = Array.from(new Set(todas.map(q => q.tema).filter(Boolean)));
+  if (QUIZ_TEMA_FILTRO !== 'todas' && !temas.includes(QUIZ_TEMA_FILTRO)) QUIZ_TEMA_FILTRO = 'todas';
+  const lista = QUIZ_TEMA_FILTRO === 'todas' ? todas : todas.filter(q => q.tema === QUIZ_TEMA_FILTRO);
+  const filtrosHtml = temas.length ? `<div class="linha-acoes" style="margin:10px 0;flex-wrap:wrap">
+    <button type="button" class="botao pequeno ${QUIZ_TEMA_FILTRO === 'todas' ? 'principal' : ''}" data-quiz-tema="todas">Todas (${todas.length})</button>
+    ${temas.map(t => `<button type="button" class="botao pequeno ${QUIZ_TEMA_FILTRO === t ? 'principal' : ''}" data-quiz-tema="${esc(t)}">${esc(t)} (${todas.filter(q => q.tema === t).length})</button>`).join('')}
+  </div>` : '';
+  const blocos = lista.map((q, idx) => {
     const iso = (cfg.envios || {})[q.id];
     const saiu = !!iso && new Date(iso).getTime() <= Date.now();
     const estado = iso
@@ -138,13 +147,15 @@ function cartaoQuiz(perguntas, cfg) {
       : '<span class="pilula espera">Por enviar</span>';
     const tema = q.tema ? `<span class="pilula">${esc(q.tema)}</span>` : '';
     return `<div class="sondagem">
-      <div class="linha-acoes" style="justify-content:space-between"><b>${esc(q.pergunta)}</b><span class="linha-acoes" style="gap:6px">${tema}${estado}</span></div>
-      <ol type="A" class="mini">${(q.opcoes || []).map((o, i) => `<li${i === q.certa ? ' style="font-weight:700;color:#2e7d32"' : ''}>${esc(o)}${i === q.certa ? ' ✓' : ''}</li>`).join('')}</ol>
+      <div class="linha-acoes" style="justify-content:space-between"><b>${idx + 1}. ${esc(q.pergunta)}</b><span class="linha-acoes" style="gap:6px">${tema}${estado}</span></div>
+      <ol type="A" class="mini">${(q.opcoes || []).map((o, i) => `<li${i === q.certa ? ' style="font-weight:700;color:#ffd66b"' : ''}>${esc(o)}${i === q.certa ? ' ✓ (certa)' : ''}</li>`).join('')}</ol>
       <div class="mini">${esc(q.explicacao || '')}</div>
       <div class="linha-acoes">
         ${saiu ? '' : `<button class="botao pequeno principal" data-quiz-agora="${esc(q.id)}">Enviar agora</button>`}
         <button class="botao pequeno" data-quiz-planear="${esc(q.id)}">Planear data</button>
+        <button class="botao pequeno" data-quiz-editar="${esc(q.id)}">Editar</button>
         ${iso ? `<button class="botao pequeno perigo" data-quiz-cancelar="${esc(q.id)}">${saiu ? 'Tirar da app' : 'Cancelar envio'}</button>` : ''}
+        <button class="botao pequeno perigo" data-quiz-apagar="${esc(q.id)}">Apagar</button>
       </div></div>`;
   }).join('');
 
@@ -164,8 +175,9 @@ function cartaoQuiz(perguntas, cfg) {
         <button class="botao pequeno" data-quiz-horario="1">Mudar o horário</button>
         ${desativado ? '' : '<button class="botao pequeno perigo" data-quiz-desativar="1">Desativar quiz</button>'}
       </div>
-      <div class="mini">Mesmo no automático podes adiantar uma pergunta com “Enviar agora”.</div>
+      <div class="mini">Mesmo no automático podes adiantar uma pergunta com “Enviar agora”. Revê e edita qualquer pergunta em baixo antes de sair.</div>
     </div>
+    ${filtrosHtml}
     ${blocos || '<p class="suave">Ainda não há perguntas: a próxima execução do robô cria-as.</p>'}`);
 }
 
@@ -291,6 +303,51 @@ function ecraParticipacao(alvo, quais) {
       const envios = Object.assign({}, envioQuiz.envios);
       delete envios[b.dataset.quizCancelar];
       if (await guardarQuizEnvio({ envios }, 'Plataforma: cancelar envio do quiz')) redesenhar();
+    }));
+    $$('[data-quiz-tema]', alvo).forEach(b => b.addEventListener('click', () => {
+      QUIZ_TEMA_FILTRO = b.dataset.quizTema;
+      redesenhar();
+    }));
+    $$('[data-quiz-editar]', alvo).forEach(b => b.addEventListener('click', async () => {
+      const id = b.dataset.quizEditar;
+      const atual = quiz.find(x => String(x.id) === String(id));
+      if (!atual) return;
+      const v = await formulario('Editar pergunta do Quiz', [
+        { nome: 'tema', etiqueta: 'Tema', tipo: 'text', valor: atual.tema || '' },
+        { nome: 'pergunta', etiqueta: 'Pergunta', tipo: 'textarea', valor: atual.pergunta || '' },
+        { nome: 'op0', etiqueta: 'Opção A', tipo: 'text', valor: (atual.opcoes || [])[0] || '' },
+        { nome: 'op1', etiqueta: 'Opção B', tipo: 'text', valor: (atual.opcoes || [])[1] || '' },
+        { nome: 'op2', etiqueta: 'Opção C', tipo: 'text', valor: (atual.opcoes || [])[2] || '' },
+        { nome: 'op3', etiqueta: 'Opção D', tipo: 'text', valor: (atual.opcoes || [])[3] || '' },
+        { nome: 'certa', etiqueta: 'Opção certa (0=A, 1=B, 2=C, 3=D)', tipo: 'number', valor: atual.certa ?? 0 },
+        { nome: 'explicacao', etiqueta: 'Explicação', tipo: 'textarea', valor: atual.explicacao || '' }
+      ], {}, { textoGuardar: 'Guardar pergunta' });
+      if (!v) return;
+      const certa = Math.min(3, Math.max(0, Number(v.certa) || 0));
+      const opcoes = [v.op0, v.op1, v.op2, v.op3].map(s => String(s || '').trim());
+      if (!String(v.pergunta || '').trim() || opcoes.some(s => !s)) { aviso('Preenche a pergunta e as 4 opções.', true); return; }
+      try {
+        carregar(true);
+        const listaAtual = (await lerFicheiro(CFG.repo, 'quiz.json')) || quiz.slice();
+        const nova = listaAtual.map(x => String(x.id) === String(id)
+          ? Object.assign({}, x, { tema: String(v.tema || '').trim(), pergunta: String(v.pergunta).trim(), opcoes, certa, explicacao: String(v.explicacao || '').trim() })
+          : x);
+        await escreverFicheiro(CFG.repo, 'quiz.json', nova, 'Plataforma: editar pergunta do quiz');
+        aviso('Pergunta atualizada.');
+        redesenhar();
+      } catch (e) { aviso(e.message || String(e), true); } finally { carregar(false); }
+    }));
+    $$('[data-quiz-apagar]', alvo).forEach(b => b.addEventListener('click', async () => {
+      const id = b.dataset.quizApagar;
+      if (!confirm('Apagar esta pergunta da base de dados do Quiz?')) return;
+      try {
+        carregar(true);
+        const listaAtual = (await lerFicheiro(CFG.repo, 'quiz.json')) || quiz.slice();
+        const nova = listaAtual.filter(x => String(x.id) !== String(id));
+        await escreverFicheiro(CFG.repo, 'quiz.json', nova, 'Plataforma: apagar pergunta do quiz');
+        aviso('Pergunta apagada.');
+        redesenhar();
+      } catch (e) { aviso(e.message || String(e), true); } finally { carregar(false); }
     }));
 
     $$('[data-prog]', alvo).forEach(b => b.addEventListener('click', () => verPrognosticos(jogos[b.dataset.prog])));
