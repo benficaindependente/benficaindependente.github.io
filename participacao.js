@@ -136,7 +136,7 @@ function cartaoQuiz(perguntas, cfg) {
     const estado = iso
       ? `<span class="pilula ${saiu ? 'ok' : 'espera'}">${saiu ? 'Já saiu' : 'Sai'} · ${esc(dataCurta(iso))}</span>`
       : '<span class="pilula espera">Por enviar</span>';
-    const tema = q.tema ? `<span class="pilula info">${esc(q.tema)}</span>` : '';
+    const tema = q.tema ? `<span class="pilula">${esc(q.tema)}</span>` : '';
     return `<div class="sondagem">
       <div class="linha-acoes" style="justify-content:space-between"><b>${esc(q.pergunta)}</b><span class="linha-acoes" style="gap:6px">${tema}${estado}</span></div>
       <ol type="A" class="mini">${(q.opcoes || []).map((o, i) => `<li${i === q.certa ? ' style="font-weight:700;color:#2e7d32"' : ''}>${esc(o)}${i === q.certa ? ' ✓' : ''}</li>`).join('')}</ol>
