@@ -143,7 +143,7 @@ function cartaoQuiz(perguntas, cfg) {
       <div class="linha-acoes">
         ${saiu ? '' : `<button class="botao pequeno principal" data-quiz-agora="${esc(q.id)}">Enviar agora</button>`}
         <button class="botao pequeno" data-quiz-planear="${esc(q.id)}">Planear data</button>
-        ${iso && !saiu ? `<button class="botao pequeno perigo" data-quiz-cancelar="${esc(q.id)}">Cancelar envio</button>` : ''}
+        ${iso ? `<button class="botao pequeno perigo" data-quiz-cancelar="${esc(q.id)}">${saiu ? 'Tirar da app' : 'Cancelar envio'}</button>` : ''}
       </div></div>`;
   }).join('');
 
@@ -158,6 +158,7 @@ function cartaoQuiz(perguntas, cfg) {
         <button class="botao pequeno ${modo === 'auto' ? 'principal' : ''}" data-quiz-modo="auto">Automático</button>
         <button class="botao pequeno ${modo === 'manual' ? 'principal' : ''}" data-quiz-modo="manual">Só quando eu mandar</button>
         <button class="botao pequeno" data-quiz-horario="1">Mudar o horário</button>
+        <button class="botao pequeno perigo" data-quiz-desativar="1">Desativar quiz</button>
       </div>
       <div class="mini">Mesmo no automático podes adiantar uma pergunta com “Enviar agora”.</div>
     </div>
@@ -233,6 +234,10 @@ function ecraParticipacao(alvo, quais) {
       const alteracao = { modo };
       if (modo === 'auto') alteracao.envios = agendaQuiz(envioQuiz, quiz);
       if (await guardarQuizEnvio(alteracao, 'Plataforma: modo do quiz')) redesenhar();
+    }));
+    $$('[data-quiz-desativar]', alvo).forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Desativar o quiz na app? Nenhuma pergunta aparece até voltares a ativar.')) return;
+      if (await guardarQuizEnvio({ modo: 'manual', envios: {} }, 'Plataforma: desativar quiz')) redesenhar();
     }));
     $$('[data-quiz-horario]', alvo).forEach(b => b.addEventListener('click', async () => {
       const v = await formulario('Envio automático do quiz', [
