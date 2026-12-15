@@ -147,18 +147,21 @@ function cartaoQuiz(perguntas, cfg) {
       </div></div>`;
   }).join('');
 
+  const desativado = modo === 'manual' && !Object.values(cfg.envios || {}).some(Boolean);
   return cartao('Quiz do BI (criado pelo agente)', `<p class="suave">O agente escreve as perguntas sobre a história gloriosa do Benfica, como um benfiquista fanático e conhecedor. Aqui decides <b>quando cada uma sai</b> na app: agora, numa data à escolha, ou automaticamente. Quem receber pode responder ou fechar com o X.</p>
     <div class="sondagem">
       <div class="linha-acoes" style="justify-content:space-between"><b>Quando sai</b>
-        <span class="pilula ${modo === 'auto' ? 'ok' : ''}">${modo === 'auto' ? 'Automático' : 'Só quando eu mandar'}</span></div>
-      <div class="mini">${modo === 'auto'
-        ? `Sai <b>${Number(cfg.porSemana) || 2}</b> ${Number(cfg.porSemana) === 1 ? 'vez' : 'vezes'} por semana, às <b>${esc(cfg.hora || '10:00')}</b>. Próximo envio: <b>${proximo ? esc(dataCurta(proximo.toISOString())) : '—'}</b>.`
-        : 'Nada sai sozinho: só sai o que tiver data marcada em baixo. Podes “Enviar agora” ou “Planear data”.'}</div>
+        <span class="pilula ${desativado ? 'mau' : modo === 'auto' ? 'ok' : ''}">${desativado ? 'Desativado' : modo === 'auto' ? 'Automático' : 'Só quando eu mandar'}</span></div>
+      <div class="mini">${desativado
+        ? '⛔ <b>Quiz desativado:</b> nenhuma pergunta aparece na app até voltares a ativar (Automático, Enviar agora ou Planear data).'
+        : modo === 'auto'
+          ? `Sai <b>${Number(cfg.porSemana) || 2}</b> ${Number(cfg.porSemana) === 1 ? 'vez' : 'vezes'} por semana, às <b>${esc(cfg.hora || '10:00')}</b>. Próximo envio: <b>${proximo ? esc(dataCurta(proximo.toISOString())) : '—'}</b>.`
+          : 'Nada sai sozinho: só sai o que tiver data marcada em baixo. Podes “Enviar agora” ou “Planear data”.'}</div>
       <div class="linha-acoes">
         <button class="botao pequeno ${modo === 'auto' ? 'principal' : ''}" data-quiz-modo="auto">Automático</button>
         <button class="botao pequeno ${modo === 'manual' ? 'principal' : ''}" data-quiz-modo="manual">Só quando eu mandar</button>
         <button class="botao pequeno" data-quiz-horario="1">Mudar o horário</button>
-        <button class="botao pequeno perigo" data-quiz-desativar="1">Desativar quiz</button>
+        ${desativado ? '' : '<button class="botao pequeno perigo" data-quiz-desativar="1">Desativar quiz</button>'}
       </div>
       <div class="mini">Mesmo no automático podes adiantar uma pergunta com “Enviar agora”.</div>
     </div>
