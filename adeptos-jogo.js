@@ -33,6 +33,17 @@ async function adeptosRest(caminho, opts) {
 }
 
 let ADEPTOS_PLANTEL_CACHE = null;
+let ADEPTOS_RECL_ABERTAS = 0;
+
+async function contarReclamacoesPontosAbertas() {
+  if (CFG.modo === 'local' || !CFG.token) { ADEPTOS_RECL_ABERTAS = 0; return; }
+  try {
+    const lista = await adeptosRest('adeptos_reclamacoes?select=id&estado=eq.aberta');
+    ADEPTOS_RECL_ABERTAS = Array.isArray(lista) ? lista.length : 0;
+  } catch (_) {
+    ADEPTOS_RECL_ABERTAS = 0;
+  }
+}
 async function adeptosCarregarPlantel() {
   if (ADEPTOS_PLANTEL_CACHE) return ADEPTOS_PLANTEL_CACHE;
   try {
