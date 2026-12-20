@@ -619,7 +619,7 @@ const GRUPOS = [
   { chave: 'direto', nome: 'Direto', icone: 'live', ajuda: 'Tudo o que se usa durante o programa' },
   { chave: 'conteudos', nome: 'Conteúdos', icone: 'edit', ajuda: 'Notícias, destaques, fotos e anúncios' },
   { chave: 'agendado', nome: 'Agendado', icone: 'calendar', ajuda: 'Ver e gerir quando cada coisa sai e termina' },
-  { chave: 'adeptos', nome: 'Participantes', icone: 'users', ajuda: 'Números, acessos, origem, idades e rankings dos participantes' },
+  { chave: 'adeptos', nome: 'Adeptos', icone: 'users', ajuda: 'Jogo dos Adeptos, Quiz, MVP, Prognósticos, Reclamações, Rankings e Participantes' },
   { chave: 'gestao', nome: 'Gestão', icone: 'gear', ajuda: 'Definições, equipa e números' }
 ];
 
@@ -667,6 +667,7 @@ function marcaDoMenu(chave) {
   if (chave === 'sondagens') return SOND_POR_APROVAR || '';
   if (chave === 'mensagens') return MSG_NOVAS || '';
   if (chave === 'erros') return ERROS_ABERTOS || '';
+  if (chave === 'a_reclamacoes') return (typeof ADEPTOS_RECL_ABERTAS !== 'undefined' && ADEPTOS_RECL_ABERTAS) || '';
   return '';
 }
 
@@ -2494,7 +2495,7 @@ async function novaSondagem() {
   try {
     carregar(true);
     await rpcAdmin('bi_admin_sondagem_criar', { p_pergunta: v.pergunta, p_opcoes: opcoes, p_fecha: v.fecha ? new Date(v.fecha).toISOString() : null });
-    if (TESTE) enviarPush('sondagem', '📊 Nova sondagem do BI', v.pergunta, 'sondagem');
+    if (TESTE) enviarPush('sondagem', 'Nova sondagem do BI', v.pergunta, 'sondagem');
     aviso(TESTE ? 'Sondagem publicada.' : 'Sondagem enviada. Falta a aprovação de outro administrador.');
   } catch (e) { aviso(e.message, true); } finally { carregar(false); }
   if (ECRAS_ATIVO === 'sondagens') redesenhar();
@@ -2584,7 +2585,7 @@ function ecraVotacoes(alvo, modo) {
          <div class="prev-pequena">${prevDe(x)}</div>`, 'Sim, publicar', 'Cancelar');
       if (ok) {
         await acao('bi_admin_sondagem_aprovar', b.dataset.aprovarS, 'Aprovada: já está na app.');
-        enviarPush('sondagem', '📊 Nova sondagem do BI', x.pergunta, x.id);
+        enviarPush('sondagem', 'Nova sondagem do BI', x.pergunta, x.id);
       }
     }));
     $$('[data-fechar-hdj]', alvo).forEach(b => b.addEventListener('click', async () => {
@@ -3453,25 +3454,27 @@ ECRAS = [
   { chave: 'emissao', nome: 'Emissão (ao vivo)', grupo: 'direto', desenhar: ecraEmissao },
   { chave: 'direto', nome: 'Painel do direto', grupo: 'direto', desenhar: ecraDireto },
   { chave: 'quadro', nome: 'Quadro tático', grupo: 'direto', desenhar: ecraQuadro },
-  { chave: 'mvp', nome: 'Homem do jogo (MVP)', grupo: 'direto', desenhar: a => ecraVotacoes(a, 'mvp') },
   { chave: 'perguntas', nome: 'Perguntas ao programa', grupo: 'direto', desenhar: ecraPerguntas },
-  { chave: 'prognosticos', nome: 'Prognósticos', grupo: 'direto', desenhar: ecraPrognosticos },
   { chave: 'mensagens', nome: 'Mensagens', grupo: 'direto', desenhar: ecraMensagens },
   // ✍ Conteúdos: é aqui que se CRIA e edita tudo o que vai para a app
   ...['noticias', 'destaques', 'publicacoes'].map(t => ({ chave: t, nome: TIPOS[t].nome, grupo: 'conteudos', desenhar: ecraConteudo(t) })),
   { chave: 'notificacoes', nome: 'Avisos', grupo: 'conteudos', desenhar: ecraConteudo('notificacoes') },
   { chave: 'sondagens', nome: 'Sondagens', grupo: 'conteudos', desenhar: ecraSondagens },
   { chave: 'banner', nome: 'Banner de publicidade', grupo: 'conteudos', desenhar: ecraBanner },
-  { chave: 'quiz', nome: 'Quiz', grupo: 'conteudos', desenhar: ecraQuiz },
   { chave: 'programas', nome: 'Programas na app', grupo: 'conteudos', desenhar: ecraProgramas },
   { chave: 'posicoes', nome: 'Posições do plantel', grupo: 'conteudos', desenhar: ecraPosicoes },
   // 📅 Agendado: só para ver e gerir quando cada coisa sai e termina
   { chave: 'agendado', nome: 'Agendamentos', grupo: 'agendado', desenhar: ecraAgendado },
-  // 👥 Participantes: números, acessos, origem e idades, rankings
-  { chave: 'a_resumo', nome: 'Resumo', grupo: 'adeptos', desenhar: ecraAdeptosResumo },
+  // 👥 Adeptos: tudo o que pertence à Área dos Adeptos (sem duplicações)
+  { chave: 'a_jogo', nome: 'Jogo dos Adeptos', grupo: 'adeptos', desenhar: ecraAdeptosJogo },
+  { chave: 'a_reclamacoes', nome: 'Reclamações de pontos', grupo: 'adeptos', desenhar: ecraAdeptosReclamacoes },
+  { chave: 'quiz', nome: 'Quiz', grupo: 'adeptos', desenhar: ecraQuiz },
+  { chave: 'mvp', nome: 'Homem do jogo (MVP)', grupo: 'adeptos', desenhar: a => ecraVotacoes(a, 'mvp') },
+  { chave: 'prognosticos', nome: 'Prognósticos (V71)', grupo: 'adeptos', desenhar: ecraPrognosticos },
+  { chave: 'a_rankings', nome: 'Rankings', grupo: 'adeptos', desenhar: ecraAdeptosRankings },
+  { chave: 'a_resumo', nome: 'Participantes', grupo: 'adeptos', desenhar: ecraAdeptosResumo },
   { chave: 'a_quando', nome: 'Acessos', grupo: 'adeptos', desenhar: ecraAdeptosQuando },
   { chave: 'a_quem', nome: 'Origem e idades', grupo: 'adeptos', desenhar: ecraAdeptosQuem },
-  { chave: 'a_rankings', nome: 'Rankings', grupo: 'adeptos', desenhar: ecraAdeptosRankings },
   { chave: 'estatisticas', nome: 'Uso da app', grupo: 'adeptos', desenhar: ecraEstatisticasApp },
   // ⚙ Gestão
   { chave: 'painel', nome: 'Aprovações e alertas', grupo: 'gestao', desenhar: ecraPainel },
@@ -3587,7 +3590,10 @@ function ecraDireto(alvo) {
     try {
       const r = await rpcAdmin('bi_admin_botao_perguntas_guardar', { p_ligado: !bpLigado });
       bpLigado = !!(r && r.ligado); bpMostrar();
-      aviso(bpLigado ? 'Botão posto na app. Aparece nos telemóveis em segundos.' : 'Botão tirado da app.');
+      if (bpLigado) {
+        enviarPush('pergunta', 'Perguntas para o Programa', 'Já podes enviar a tua pergunta para o próximo direto na app.', 'perguntas_' + Date.now());
+      }
+      aviso(bpLigado ? 'Botão posto na app e notificação enviada aos adeptos.' : 'Botão tirado da app.');
     } catch (e) { aviso('Não deu para mudar o botão: ' + (e.message || e), true); }
     bp.disabled = false;
   });
@@ -3762,7 +3768,7 @@ async function carregarDados() {
     PRIVADO_OK = true;   // os dados privados passaram para o Supabase
     if (CFG.modo === 'email') { try { EMAILS = await rpcAdmin('bi_admin_email_lista'); } catch (e) { EMAILS = null; } }
     const nomes = Object.keys(FICHEIROS);
-    await Promise.all(nomes.map(lerSeguro).concat([lerRuns(), contarMensagensNovas(), contarErrosAbertos(), carregarPrivados(), contarSondagensPorAprovar()]));
+    await Promise.all(nomes.map(lerSeguro).concat([lerRuns(), contarMensagensNovas(), contarErrosAbertos(), contarReclamacoesPontosAbertas(), carregarPrivados(), contarSondagensPorAprovar()]));
     await calcularAlertasDinheiro();
     // Primeira vez: se ainda não há administradores, o dono do repositório fica como dono da plataforma.
     const a = admins();

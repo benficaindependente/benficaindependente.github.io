@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.benficaindependente.app2",
+      "sha256_cert_fingerprints": [
+        "24:2A:18:BB:F8:A3:AF:26:75:47:73:CE:DF:0D:B0:F1:09:C9:0D:6F:31:17:D7:5E:68:9C:E1:2C:FB:26:83:82",
+        "14:8F:60:0C:C9:3A:32:39:9B:E9:2F:FC:28:F0:23:71:E5:E7:85:1D:12:EC:AC:53:B5:54:80:A0:97:37:0D:85"
+      ]
+    }
+  }
+]
