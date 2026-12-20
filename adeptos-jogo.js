@@ -332,7 +332,7 @@ async function abrirEditorJogoAdeptos(jogo, alvo) {
           <label>Data e hora de início<input type="datetime-local" id="aj-inicio" value="${toLocalInput(j.inicio_at)}" /></label>
           <label>Estado
             <select id="aj-estado">
-              ${['agendado', 'em_curso', 'terminado', 'adiado', 'anulado'].map(st => `<option value="${st}" ${j.estado === st ? 'selected' : ''}>${st}</option>`).join('')}
+              ${['agendado', 'ao_vivo', 'terminado', 'adiado', 'anulado'].map(st => `<option value="${st}" ${j.estado === st ? 'selected' : ''}>${st}</option>`).join('')}
             </select>
           </label>
           <label>Golos Benfica<input type="number" min="0" max="20" id="aj-gb" value="${j.golos_benfica ?? ''}" placeholder="—" /></label>
@@ -353,10 +353,6 @@ async function abrirEditorJogoAdeptos(jogo, alvo) {
           <input id="aj-marc-extra" placeholder="Adicionar marcador…" />
           <button type="button" class="botao pequeno" id="aj-marc-add">+ Adicionar</button>
         </div>
-
-        <label style="display:block;margin-top:16px">Notas internas (opcional)
-          <input id="aj-notas" value="${esc(j.notas_admin || '')}" placeholder="Ex.: 11 introduzido manualmente após falha da API" />
-        </label>
 
         <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
           <button type="button" class="botao principal" id="aj-guardar">Guardar jogo</button>
@@ -430,6 +426,7 @@ async function abrirEditorJogoAdeptos(jogo, alvo) {
     }
     const gbRaw = $('#aj-gb').value.trim();
     const grRaw = $('#aj-gr').value.trim();
+    const agora = new Date().toISOString();
     const payload = {
       jogo_id: id,
       competicao: $('#aj-comp').value.trim() || 'Liga Portugal',
@@ -438,14 +435,15 @@ async function abrirEditorJogoAdeptos(jogo, alvo) {
       inicio_at: new Date(inicioVal).toISOString(),
       estado: $('#aj-estado').value,
       onze_oficial: onzeSel,
-      onze_fonte: onzeSel.length >= 11 ? 'manual' : 'pendente',
-      onze_atualizado_at: onzeSel.length >= 11 ? new Date().toISOString() : j.onze_atualizado_at || null,
+      origem_onze: onzeSel.length >= 11 ? 'manual' : (j.origem_onze || 'pendente'),
       golos_benfica: gbRaw === '' ? null : Number(gbRaw),
       golos_rival: grRaw === '' ? null : Number(grRaw),
+      origem_resultado: (gbRaw !== '' && grRaw !== '') ? 'manual' : (j.origem_resultado || 'pendente'),
       marcadores_oficiais: marcSel,
       mvp_oficial: $('#aj-mvp').value.trim() || null,
-      notas_admin: $('#aj-notas').value.trim() || null,
-      atualizado_em: new Date().toISOString()
+      editado_por: CFG.nome || CFG.login || 'admin',
+      editado_em: agora,
+      atualizado_em: agora
     };
     try {
       await adeptosRest('adeptos_jogos', {
@@ -560,9 +558,10 @@ async function ecraAdeptosReclamacoes(alvo) {
     }
     try {
       const q = filtro === 'todas'
-        ? 'adeptos_reclamacoes?order=criada_em.desc&limit=50'
-        : `adeptos_reclamacoes?estado=eq.${filtro}&order=criada_em.desc&limit=50`;
+        ? 'adeptos_reclamacoes?order=criado_em.desc&limit=50'
+        : `adeptos_reclamacoes?estado=eq.${filtro}&order=criado_em.desc&limit=50`;
       const lista = await adeptosRest(q) || [];
+      if (filtro === 'aberta') ADEPTOS_RECL_ABERTAS = lista.length;
       if (!lista.length) {
         $('#ar-lista').innerHTML = `<div class="cartao"><div class="cartao-corpo"><p class="suave" style="margin:0">Sem reclamações ${filtro === 'aberta' ? 'abertas' : ''} neste momento.</p></div></div>`;
         return;
@@ -571,12 +570,13 @@ async function ecraAdeptosReclamacoes(alvo) {
       $('#ar-lista').innerHTML = lista.map(r => {
         const aberta = r.estado === 'aberta';
         const clsEst = aberta ? 'mau' : 'ok';
+        const ptsAj = r.pontos_ajustados == null ? 0 : Number(r.pontos_ajustados);
         return `
           <div class="cartao" data-recl-id="${r.id}">
             <header>
               <div>
-                <h3>${esc(r.nome_adepto || 'Adepto')} · Jogo ${esc(r.jogo_id)}</h3>
-                <div style="font-size:.78rem;color:var(--suave);margin-top:2px">Categoria: <strong>${esc(r.categoria)}</strong> · ${fmtDataHoraPt(r.criada_em)}</div>
+                <h3>${esc(r.nome_adepto || 'Adepto')} · Jogo ${esc(r.jogo_id || '—')}</h3>
+                <div style="font-size:.78rem;color:var(--suave);margin-top:2px">Tema: <strong>${esc(r.tema || 'Geral')}</strong> · ${fmtDataHoraPt(r.criado_em)}</div>
               </div>
               <div class="acoes">
                 <span class="pilula ${clsEst}">${esc(r.estado.toUpperCase())}</span>
@@ -599,9 +599,9 @@ async function ecraAdeptosReclamacoes(alvo) {
                 </div>
               ` : `
                 <div style="font-size:.86rem;color:var(--suave)">
-                  Ajuste aplicado: <strong>${r.ajuste_pontos >= 0 ? '+' : ''}${r.ajuste_pontos} pts</strong>
-                  ${r.resposta_admin ? ` · Resposta: <em>${esc(r.resposta_admin)}</em>` : ''}
-                  · Resolvida em ${fmtDataHoraPt(r.resolvida_em)}
+                  Ajuste aplicado: <strong>${ptsAj >= 0 ? '+' : ''}${ptsAj} pts</strong>
+                  ${r.resposta_gestor ? ` · Resposta: <em>${esc(r.resposta_gestor)}</em>` : ''}
+                  ${r.resolvido_em ? ` · Resolvida em ${fmtDataHoraPt(r.resolvido_em)}` : ''}
                 </div>
               `}
             </div>
@@ -618,12 +618,14 @@ async function ecraAdeptosReclamacoes(alvo) {
           btn.disabled = true;
           try {
             await rpc('adeptos_admin_resolver_reclamacao', {
-              p_reclamacao_id: id,
-              p_ajuste_pontos: ajuste,
-              p_resposta: resposta || (estado === 'rejeitada' ? 'Pontos confirmados como corretos.' : 'Pontos corrigidos pela equipa BI.'),
-              p_estado: estado
+              p_id: id,
+              p_estado: estado,
+              p_pontos_ajustados: ajuste,
+              p_resposta: resposta || (estado === 'rejeitada' ? 'Pontos confirmados como corretos.' : 'Pontos corrigidos pela equipa BI.')
             });
             aviso(estado === 'rejeitada' ? 'Reclamação encerrada.' : `Pontos ajustados (${ajuste >= 0 ? '+' : ''}${ajuste} pts) e reclamação resolvida.`);
+            await contarReclamacoesPontosAbertas();
+            if (typeof montaMenu === 'function') montaMenu();
             carregarLista();
           } catch (e) {
             aviso('Erro ao resolver reclamação: ' + e.message, true);
