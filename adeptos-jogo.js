@@ -1,164 +1,164 @@
 /* =========================================================================
-   BI Estúdio · Jogo dos Adeptos V2.0 & Caixa Especial de Reclamações de Pontos
-   Ficheiro 100% isolado: só comunica com as tabelas `adeptos_*` do Supabase.
-   Não altera nenhuma tabela nem funcionalidade usada pela app V71.
+   BENFICA INDEPENDENTE V2.0 — CENTRO DE COMANDO ADEPTOS (BI ESTÚDIO)
+   Totalmente isolado das tabelas da V71: lê e escreve apenas em `adeptos_*`.
+   Usa 100% o design system nativo do BI Estúdio (.cartao > header, .cartao-corpo,
+   .grelha, .azulejo, .seccao-titulo, .pilula).
    ========================================================================= */
 'use strict';
 
-let ADEPTOS_RECL_ABERTAS = 0;
-let ADEPTOS_PLANTEL_CACHE = null;
-
-async function adeptosHeaders(extra) {
-  const cab = Object.assign({
-    'apikey': SUPABASE_CHAVE,
-    'Content-Type': 'application/json'
-  }, extra || {});
-  if (CFG.modo === 'email' && CFG.token) {
-    await renovarSessao();
-    cab['Authorization'] = 'Bearer ' + CFG.token;
-  }
-  return cab;
-}
-
 async function adeptosRest(caminho, opts) {
-  const cab = await adeptosHeaders(opts && opts.headers);
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/${caminho}`, Object.assign({}, opts, { headers: cab }));
-  const txt = await r.text();
-  let j = null;
-  try { j = txt ? JSON.parse(txt) : null; } catch (e) { /* ignora */ }
-  if (!r.ok) {
-    const msg = (j && (j.message || j.hint || j.details)) || ('Erro Supabase ' + r.status);
-    throw new Error(msg);
+  if (CFG.modo === 'local') throw new Error('Em modo local não há ligação ao Supabase.');
+  const cab = {
+    apikey: SUPABASE_CHAVE,
+    'Content-Type': 'application/json',
+    Prefer: 'return=representation'
+  };
+  if (CFG.modo === 'email') {
+    await renovarSessao();
+    cab.Authorization = 'Bearer ' + CFG.token;
+  } else {
+    cab.Authorization = 'Bearer ' + SUPABASE_CHAVE;
   }
-  return j;
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${caminho}`, {
+    method: (opts && opts.method) || 'GET',
+    headers: Object.assign(cab, (opts && opts.headers) || {}),
+    body: opts && opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  if (!r.ok) {
+    const txt = await r.text().catch(() => '');
+    throw new Error(`Supabase (${r.status}): ${txt.slice(0, 180) || r.statusText}`);
+  }
+  const txt = await r.text();
+  return txt ? JSON.parse(txt) : null;
 }
 
+let ADEPTOS_PLANTEL_CACHE = null;
 async function adeptosCarregarPlantel() {
   if (ADEPTOS_PLANTEL_CACHE) return ADEPTOS_PLANTEL_CACHE;
   try {
-    const r = await fetch('./jogadores.json', { cache: 'no-store' });
+    const r = await fetch('./jogadores.json', { cache: 'no-cache' });
     if (r.ok) {
       const lista = await r.json();
       if (Array.isArray(lista)) {
-        ADEPTOS_PLANTEL_CACHE = lista.map(j => (typeof j === 'string' ? j : (j.nome || j.name || ''))).filter(Boolean);
+        ADEPTOS_PLANTEL_CACHE = lista
+          .map(x => (typeof x === 'string' ? x : (x.nome || x.name || '')))
+          .filter(Boolean);
         return ADEPTOS_PLANTEL_CACHE;
       }
     }
-  } catch (e) { /* ignora */ }
-  ADEPTOS_PLANTEL_CACHE = [
-    'Trubin', 'Samuel Soares', 'Bah', 'Tomás Araújo', 'António Silva', 'Otamendi', 'Carreras',
-    'Florentino', 'Aursnes', 'Kökçü', 'Barreiro', 'Renato Sanches', 'Di María', 'Aktürkoğlu',
-    'Schjelderup', 'Rollheiser', 'Prestianni', 'Pavlidis', 'Amdouni', 'Arthur Cabral'
-  ];
+  } catch (_) {}
+  ADEPTOS_PLANTEL_CACHE = [];
   return ADEPTOS_PLANTEL_CACHE;
-}
-
-async function contarReclamacoesPontosAbertas() {
-  if (CFG.modo === 'local' || !CFG.token) { ADEPTOS_RECL_ABERTAS = 0; return; }
-  try {
-    const lista = await adeptosRest('adeptos_reclamacoes?select=id&estado=eq.aberta');
-    ADEPTOS_RECL_ABERTAS = Array.isArray(lista) ? lista.length : 0;
-  } catch (e) {
-    ADEPTOS_RECL_ABERTAS = 0;
-  }
 }
 
 function fmtDataHoraPt(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  return d.toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
-
-function isoParaInputLocal(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
-  const pad = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 function estadoSemaforoJogo(jogo) {
   const agora = Date.now();
   const inicio = Date.parse(jogo.inicio_at);
+  const fim = jogo.fim_at ? Date.parse(jogo.fim_at) : inicio + 105 * 60000;
   const temOnze = Array.isArray(jogo.onze_oficial) && jogo.onze_oficial.length >= 11;
-  const temRes = jogo.golos_benfica !== null && jogo.golos_benfica !== undefined && jogo.golos_rival !== null && jogo.golos_rival !== undefined;
-  const jaComecou = !isNaN(inicio) && agora >= inicio;
-  const passou1hFim = !isNaN(inicio) && agora >= (inicio + 150 * 60000);
+  const temRes = jogo.golos_benfica !== null && jogo.golos_rival !== null;
+  const jaComecou = !Number.isNaN(inicio) && agora >= inicio;
+  const passou1hFim = !Number.isNaN(fim) && agora >= fim + 60 * 60000;
 
-  const corOnze = temOnze ? '#1f8a4c' : (jaComecou ? '#c62828' : '#b7791f');
-  const txtOnze = temOnze ? `Onze OK (${jogo.onze_oficial.length}/11)` : (jaComecou ? 'FALTA 11 OFICIAL!' : 'Onze pendente');
-
-  const corRes = temRes ? '#1f8a4c' : (passou1hFim ? '#c62828' : '#b7791f');
-  const txtRes = temRes ? `Resultado ${jogo.golos_benfica}-${jogo.golos_rival}` : (passou1hFim ? 'FALTA RESULTADO!' : 'Aguarda fim');
-
-  const corPts = jogo.pontos_apurados_at ? '#1f8a4c' : '#6b7280';
-  const txtPts = jogo.pontos_apurados_at ? 'Pontos apurados' : 'Pontos por apurar';
-
-  return { corOnze, txtOnze, corRes, txtRes, corPts, txtPts, alertaUrgente: (!temOnze && jaComecou) || (!temRes && passou1hFim) };
+  return {
+    clsOnze: temOnze ? 'ok' : (jaComecou ? 'mau' : 'espera'),
+    txtOnze: temOnze ? `Onze OK (${jogo.onze_oficial.length}/11)` : (jaComecou ? 'FALTA 11 OFICIAL' : 'Onze pendente'),
+    clsRes: temRes ? 'ok' : (passou1hFim ? 'mau' : 'espera'),
+    txtRes: temRes ? `Final ${jogo.golos_benfica}–${jogo.golos_rival}` : (passou1hFim ? 'FALTA RESULTADO' : 'Aguarda fim'),
+    clsPts: jogo.pontos_apurados_at ? 'ok' : '',
+    txtPts: jogo.pontos_apurados_at ? 'Pontos apurados' : 'Pontos por apurar',
+    alertaUrgente: (!temOnze && jaComecou) || (!temRes && passou1hFim)
+  };
 }
 
 /* =========================================================================
-   ECRÃ 1: JOGO DOS ADEPTOS (Onze oficial, Resultado, Marcadores, MVP, Pontos)
+   ECRÃ 1: JOGO DOS ADEPTOS (V2.0) — CENTRO DE COMANDO
    ========================================================================= */
 async function ecraAdeptosJogo(alvo) {
   alvo.innerHTML = `
+    <div class="grelha" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr));margin-bottom:18px" id="aj-kpis">
+      <div class="azulejo"><div class="num" id="aj-kpi-jogos">–</div><div class="rot">Jogos na época (V2.0)</div></div>
+      <div class="azulejo"><div class="num" id="aj-kpi-prevs">–</div><div class="rot">Previsões submetidas</div></div>
+      <div class="azulejo" style="cursor:pointer" id="aj-kpi-ligas-box"><div class="num" id="aj-kpi-ligas">–</div><div class="rot">Ligas privadas ativas ›</div></div>
+      <div class="azulejo" style="cursor:pointer" id="aj-kpi-recl-box"><div class="num" id="aj-kpi-recl">–</div><div class="rot">Reclamações abertas ›</div></div>
+    </div>
+
     <div class="cartao">
-      <div class="linha-topo" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-        <div>
-          <h3 style="margin:0">Jogo dos Adeptos (V2.0)</h3>
-          <p class="suave" style="margin:4px 0 0">Gestão isolada dos jogos da equipa principal masculina, 11 oficial, marcadores, MVP e apuramento de pontos.</p>
+      <header>
+        <h3>Estado dos Sistemas · Adeptos V2.0</h3>
+        <div class="acoes">
+          <button type="button" class="botao pequeno" id="aj-recarregar">Atualizar</button>
+          <button type="button" class="botao pequeno principal" id="aj-novo">+ Novo jogo</button>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="botao" id="aj-recarregar">Atualizar</button>
-          <button type="button" class="botao principal" id="aj-novo">+ Novo jogo</button>
+      </header>
+      <div class="cartao-corpo">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:16px">
+          <div class="mensagem" style="display:flex;flex-direction:column;gap:6px">
+            <div style="font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--suave)">Sistema de Pontos</div>
+            <div id="aj-saude-pts"><span class="pilula espera">A verificar…</span></div>
+          </div>
+          <div class="mensagem" style="display:flex;flex-direction:column;gap:6px">
+            <div style="font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--suave)">Sistema de Notificações</div>
+            <div id="aj-saude-notif"><span class="pilula espera">A verificar…</span></div>
+          </div>
         </div>
-      </div>
-      <div style="margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px" id="aj-saude">
-        <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.12)">
-          <div style="font-size:11px;opacity:.75;text-transform:uppercase;letter-spacing:.6px">Sistema de Pontos</div>
-          <div id="aj-saude-pts" style="margin-top:4px;font-weight:700;font-size:14px">A verificar…</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;font-size:.82rem">
+          <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Fecho do 11</div><strong>3h antes do apito</strong></div>
+          <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Prog / Marc / MVP</div><strong>5 min antes do apito</strong></div>
+          <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Procura do 11 oficial</div><strong>120 min antes (+ email)</strong></div>
+          <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Apuramento pontos</div><strong>1h pós-fim · MVP 2h</strong></div>
+          <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Notificações</div><strong>Pontos + Conquistas (+10m)</strong></div>
+          <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Próximo jogo abre</div><strong>3h após o fim (4h30)</strong></div>
         </div>
-        <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.12)">
-          <div style="font-size:11px;opacity:.75;text-transform:uppercase;letter-spacing:.6px">Sistema de Notificações</div>
-          <div id="aj-saude-notif" style="margin-top:4px;font-weight:700;font-size:14px">A verificar…</div>
-        </div>
-      </div>
-      <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(217,164,65,0.10);border:1px solid rgba(217,164,65,0.35);font-size:13px;line-height:1.5">
-        <strong>Horários automáticos ativos:</strong>
-        11 fecha <strong>3h antes</strong> · Prognóstico/Marcadores/MVP fecham <strong>5 min antes</strong> ·
-        Despertador procura 11 a partir de <strong>120 min antes</strong> ·
-        Email urgente para <code>benficaindependente.app@gmail.com</code> se começar sem 11 ·
-        Pontos apurados <strong>1h após o fim</strong> (MVP 2h após) ·
-        Push <strong>Pontos dos jogos</strong> após confirmação (retry 30m) + <strong>Conquistas</strong> 10m depois ·
-        Próximo jogo abre <strong>3h após o fim</strong> (4h30 após início).
       </div>
     </div>
-    <div id="aj-lista"><div class="cartao"><p class="suave">A carregar jogos...</p></div></div>
+
     <div id="aj-editor"></div>
+    <div class="seccao-titulo">Jogos da Época (Equipa Principal Masculina)</div>
+    <div id="aj-lista"><div class="cartao"><div class="cartao-corpo"><p class="suave">A carregar jogos…</p></div></div></div>
   `;
 
   $('#aj-recarregar').onclick = () => ecraAdeptosJogo(alvo);
   $('#aj-novo').onclick = () => abrirEditorJogoAdeptos(null, alvo);
+  $('#aj-kpi-ligas-box').onclick = () => { if (typeof ir === 'function') ir('a_ligas'); };
+  $('#aj-kpi-recl-box').onclick = () => { if (typeof ir === 'function') ir('a_reclamacoes'); };
 
   function pintarSaude(idEl, ok, texto, avisoAmarelo) {
     const el = $(idEl);
     if (!el) return;
-    const cor = ok ? '#2e9e5b' : (avisoAmarelo ? '#d98a1c' : '#d63b3b');
-    const etiqueta = ok ? 'OK' : (avisoAmarelo ? 'ATENÇÃO' : 'ERRO');
-    el.innerHTML = `<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:800;background:${cor};color:#fff;margin-right:6px">${etiqueta}</span><span>${esc(texto)}</span>`;
+    const cls = ok ? 'ok' : (avisoAmarelo ? 'espera' : 'mau');
+    const etiq = ok ? 'OK' : (avisoAmarelo ? 'ATENÇÃO' : 'ERRO');
+    el.innerHTML = `<span class="pilula ${cls}" style="margin-right:8px">${etiq}</span><span style="font-weight:600;font-size:.9rem">${esc(texto)}</span>`;
   }
 
   if (CFG.modo === 'local') {
     pintarSaude('#aj-saude-pts', false, 'Modo local (entra com conta admin)', true);
     pintarSaude('#aj-saude-notif', false, 'Modo local (entra com conta admin)', true);
-    $('#aj-lista').innerHTML = '<div class="cartao"><p class="suave">Modo local: entra com a tua conta de administrador para gerir os jogos reais no Supabase.</p></div>';
+    $('#aj-lista').innerHTML = '<div class="cartao"><div class="cartao-corpo"><p class="suave">Modo local: entra com a tua conta de administrador para gerir os jogos reais no Supabase.</p></div></div>';
     return;
   }
 
   let jogos = [];
   try {
-    jogos = await adeptosRest('adeptos_jogos?order=inicio_at.desc&limit=20') || [];
+    const [jogosRes, prevsRes, ligasRes, reclRes] = await Promise.all([
+      adeptosRest('adeptos_jogos?order=inicio_at.desc&limit=20'),
+      adeptosRest('adeptos_previsoes?select=jogo_id&limit=1000').catch(() => []),
+      adeptosRest('adeptos_ligas?select=id&limit=500').catch(() => []),
+      adeptosRest('adeptos_reclamacoes?estado=eq.aberta&select=id&limit=500').catch(() => [])
+    ]);
+    jogos = jogosRes || [];
+    $('#aj-kpi-jogos').textContent = String(jogos.length);
+    $('#aj-kpi-prevs').textContent = String((prevsRes || []).length);
+    $('#aj-kpi-ligas').textContent = String((ligasRes || []).length);
+    $('#aj-kpi-recl').textContent = String((reclRes || []).length);
+
     const agora = Date.now();
     const atrasadosPts = jogos.filter(j => {
       if (j.estado === 'adiado' || j.estado === 'anulado') return false;
@@ -172,7 +172,6 @@ async function ecraAdeptosJogo(alvo) {
     }
 
     const retriesNotif = jogos.filter(j => !j.pontos_notificados_at && j.pontos_retry_at);
-    // Verifica também se o serviço de notificações (bi-push) está acessível
     let pushAcessivel = false;
     try {
       const rPush = await fetch(URL_PUSH, { method: 'OPTIONS' });
@@ -191,40 +190,54 @@ async function ecraAdeptosJogo(alvo) {
     pintarSaude('#aj-saude-notif', false, 'Não verificado (erro na base de dados)', false);
     $('#aj-lista').innerHTML = `
       <div class="cartao">
-        <p class="erro" style="margin:0 0 8px">Ainda não foi possível ler a tabela <code>adeptos_jogos</code>.</p>
-        <p class="suave" style="margin:0">Se ainda não correste o ficheiro <code>Plataforma/supabase-adeptos-v2.sql</code> no Supabase SQL Editor, corre-o primeiro e volta a carregar em Atualizar.</p>
-        <p class="suave" style="margin:6px 0 0;font-size:12px">Detalhe: ${esc(e.message)}</p>
+        <div class="cartao-corpo">
+          <p class="erro" style="margin:0 0 8px">Ainda não foi possível ler a tabela <code>adeptos_jogos</code>.</p>
+          <p class="suave" style="margin:0;font-size:.86rem">Detalhe: ${esc(e.message)}</p>
+        </div>
       </div>`;
     return;
   }
 
   if (!jogos.length) {
-    $('#aj-lista').innerHTML = '<div class="cartao"><p class="suave">Ainda não há jogos registados em <code>adeptos_jogos</code>. Carrega em <strong>+ Novo jogo</strong> para criar o primeiro.</p></div>';
+    $('#aj-lista').innerHTML = `
+      <div class="cartao">
+        <div class="cartao-corpo">
+          <p style="margin:0 0 6px;font-weight:600">Ainda não há jogos registados na época V2.0.</p>
+          <p class="suave" style="margin:0">Assim que o Despertador carregar o próximo jogo ou carregares em <strong>+ Novo jogo</strong>, podes gerir aqui o 11 oficial, resultado, marcadores, MVP e notificações.</p>
+        </div>
+      </div>`;
     return;
   }
 
   const cards = jogos.map(j => {
     const s = estadoSemaforoJogo(j);
     const titulo = j.benfica_casa ? `SL Benfica vs ${j.adversario}` : `${j.adversario} vs SL Benfica`;
-    const borda = s.alertaUrgente ? 'border:1px solid #c62828;background:rgba(198,40,40,0.08);' : '';
+    const borda = s.alertaUrgente ? 'border-color:#c62828;' : '';
+    const clsPushPts = j.pontos_notificados_at ? 'ok' : (j.pontos_retry_at ? 'espera' : '');
+    const txtPushPts = j.pontos_notificados_at ? 'Push Pontos: Enviado' : (j.pontos_retry_at ? 'Push Pontos: Retry +30m' : 'Push Pontos: A aguardar');
+    const clsPushConq = j.conquistas_notificadas_at ? 'ok' : '';
+    const txtPushConq = j.conquistas_notificadas_at ? 'Push Conquistas: Enviado' : 'Push Conquistas: Pendente';
+
     return `
       <div class="cartao" style="${borda}">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <header>
           <div>
-            <div style="font-size:12px;opacity:.75;text-transform:uppercase;letter-spacing:.6px">${esc(j.competicao || 'Futebol')} · ${fmtDataHoraPt(j.inicio_at)} · Estado: <strong>${esc(j.estado)}</strong></div>
-            <h4 style="margin:4px 0 8px;font-size:17px">${esc(titulo)}</h4>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <span style="padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:${s.corOnze};color:#fff">${esc(s.txtOnze)}</span>
-              <span style="padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:${s.corRes};color:#fff">${esc(s.txtRes)}</span>
-              <span style="padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:${s.corPts};color:#fff">${esc(s.txtPts)}</span>
-              ${j.mvp_oficial ? `<span style="padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:#8a6518;color:#fff">MVP: ${esc(j.mvp_oficial)}</span>` : ''}
-              <span style="padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:${j.pontos_notificados_at ? '#1f7a3f' : (j.pontos_retry_at ? '#b26a00' : '#444')};color:#fff">Push Pontos: ${j.pontos_notificados_at ? 'Enviado' : (j.pontos_retry_at ? 'Retry +30m' : 'A aguardar')}</span>
-              <span style="padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:${j.conquistas_notificadas_at ? '#1f7a3f' : '#444'};color:#fff">Push Conquistas: ${j.conquistas_notificadas_at ? 'Enviado' : 'Pendente'}</span>
-            </div>
+            <h3>${esc(titulo)}</h3>
+            <div style="font-size:.78rem;color:var(--suave);margin-top:2px">${esc(j.competicao || 'Futebol')} · ${fmtDataHoraPt(j.inicio_at)} · Estado: <strong>${esc(j.estado)}</strong></div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div class="acoes">
             <button type="button" class="botao pequeno" data-editar-jogo="${esc(j.jogo_id)}">Editar 11 / Resultado</button>
             <button type="button" class="botao pequeno principal" data-recalcular-jogo="${esc(j.jogo_id)}">Recalcular pontos</button>
+          </div>
+        </header>
+        <div class="cartao-corpo">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <span class="pilula ${s.clsOnze}">${esc(s.txtOnze)}</span>
+            <span class="pilula ${s.clsRes}">${esc(s.txtRes)}</span>
+            <span class="pilula ${s.clsPts}">${esc(s.txtPts)}</span>
+            ${j.mvp_oficial ? `<span class="pilula espera">MVP: ${esc(j.mvp_oficial)}</span>` : '<span class="pilula">MVP por apurar</span>'}
+            <span class="pilula ${clsPushPts}">${txtPushPts}</span>
+            <span class="pilula ${clsPushConq}">${txtPushConq}</span>
           </div>
         </div>
       </div>
@@ -244,7 +257,7 @@ async function ecraAdeptosJogo(alvo) {
     btn.onclick = async () => {
       const id = btn.dataset.recalcularJogo;
       btn.disabled = true;
-      btn.textContent = 'A calcular...';
+      btn.textContent = 'A calcular…';
       try {
         const res = await rpc('adeptos_recalcular_jogo', { p_jogo_id: id });
         aviso(`Pontos recalculados com sucesso (${(res && res.previsoes_recalculadas) || 0} previsões atualizadas).`);
@@ -271,302 +284,354 @@ async function abrirEditorJogoAdeptos(jogo, alvo) {
     marcadores_oficiais: [],
     golos_benfica: null,
     golos_rival: null,
-    mvp_oficial: ''
+    mvp_oficial: '',
+    notas_admin: ''
+  };
+  const onzeSel = Array.isArray(j.onze_oficial) ? [...j.onze_oficial] : [];
+  const marcSel = Array.isArray(j.marcadores_oficiais) ? [...j.marcadores_oficiais] : [];
+
+  const toLocalInput = iso => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
-  let onzeSel = Array.isArray(j.onze_oficial) ? [...j.onze_oficial] : [];
-  let marcSel = Array.isArray(j.marcadores_oficiais) ? [...j.marcadores_oficiais] : [];
-
-  const editor = $('#aj-editor');
-  editor.innerHTML = `
-    <div class="cartao" style="border:1px solid rgba(217,164,65,0.5)">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <h3 style="margin:0">${jogo ? 'Editar jogo oficial' : 'Novo jogo para Adeptos'}</h3>
-        <button type="button" class="botao pequeno fantasma" id="aj-fechar">Fechar</button>
-      </div>
-
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
-        <label>ID do jogo (único)
-          <input id="aj-id" type="text" value="${esc(j.jogo_id)}" ${jogo ? 'readonly' : ''}>
-        </label>
-        <label>Competição
-          <input id="aj-comp" type="text" value="${esc(j.competicao || '')}" placeholder="Liga Portugal">
-        </label>
-        <label>Adversário
-          <input id="aj-adv" type="text" value="${esc(j.adversario || '')}" placeholder="Ex: Rio Ave FC">
-        </label>
-        <label>Local
-          <select id="aj-casa">
-            <option value="true" ${j.benfica_casa ? 'selected' : ''}>Benfica em Casa</option>
-            <option value="false" ${!j.benfica_casa ? 'selected' : ''}>Benfica Fora</option>
-          </select>
-        </label>
-        <label>Início do jogo
-          <input id="aj-inicio" type="datetime-local" value="${isoParaInputLocal(j.inicio_at)}">
-        </label>
-        <label>Estado
-          <select id="aj-estado">
-            ${['agendado', 'ao_vivo', 'terminado', 'adiado', 'anulado'].map(e => `<option value="${e}" ${j.estado === e ? 'selected' : ''}>${e}</option>`).join('')}
-          </select>
-        </label>
-      </div>
-
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:12px">
-        <label>Golos Benfica
-          <input id="aj-gslb" type="number" min="0" max="20" value="${j.golos_benfica ?? ''}">
-        </label>
-        <label>Golos Adversário
-          <input id="aj-griv" type="number" min="0" max="20" value="${j.golos_rival ?? ''}">
-        </label>
-        <label>MVP oficial (Homem do Jogo)
-          <input id="aj-mvp" type="text" value="${esc(j.mvp_oficial || '')}" placeholder="Ex: Pavlidis">
-        </label>
-      </div>
-
-      <div style="margin-top:16px">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <strong>11 Inicial Oficial (<span id="aj-onze-conta">${onzeSel.length}</span>/11)</strong>
-          <button type="button" class="botao pequeno fantasma" id="aj-onze-limpar">Limpar 11</button>
+  const ed = $('#aj-editor', alvo);
+  ed.innerHTML = `
+    <div class="cartao" style="border-color:rgba(229,23,46,0.55)">
+      <header>
+        <h3>${jogo ? 'Editar jogo: ' + esc(j.adversario) : 'Novo jogo (V2.0)'}</h3>
+        <div class="acoes">
+          <button type="button" class="botao pequeno fantasma" id="aj-fechar-ed">Fechar</button>
         </div>
-        <div id="aj-onze-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
-        <div style="display:flex;gap:8px;margin-top:8px">
-          <input id="aj-onze-extra" type="text" placeholder="Adicionar outro jogador ao 11...">
-          <button type="button" class="botao pequeno" id="aj-onze-add">Adicionar</button>
+      </header>
+      <div class="cartao-corpo">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+          <label>ID do jogo<input id="aj-id" value="${esc(j.jogo_id)}" ${jogo ? 'readonly' : ''} /></label>
+          <label>Competição<input id="aj-comp" value="${esc(j.competicao || '')}" placeholder="Liga Portugal" /></label>
+          <label>Adversário<input id="aj-adv" value="${esc(j.adversario || '')}" placeholder="Ex.: Rio Ave FC" /></label>
+          <label>Benfica joga
+            <select id="aj-casa">
+              <option value="true" ${j.benfica_casa ? 'selected' : ''}>Em casa (Estádio da Luz)</option>
+              <option value="false" ${!j.benfica_casa ? 'selected' : ''}>Fora</option>
+            </select>
+          </label>
+          <label>Data e hora de início<input type="datetime-local" id="aj-inicio" value="${toLocalInput(j.inicio_at)}" /></label>
+          <label>Estado
+            <select id="aj-estado">
+              ${['agendado', 'em_curso', 'terminado', 'adiado', 'anulado'].map(st => `<option value="${st}" ${j.estado === st ? 'selected' : ''}>${st}</option>`).join('')}
+            </select>
+          </label>
+          <label>Golos Benfica<input type="number" min="0" max="20" id="aj-gb" value="${j.golos_benfica ?? ''}" placeholder="—" /></label>
+          <label>Golos Adversário<input type="number" min="0" max="20" id="aj-gr" value="${j.golos_rival ?? ''}" placeholder="—" /></label>
+          <label>MVP oficial (mais votado na app)<input id="aj-mvp" value="${esc(j.mvp_oficial || '')}" placeholder="Nome do jogador" /></label>
         </div>
-      </div>
 
-      <div style="margin-top:16px">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <strong>Marcadores Oficiais do Benfica (<span id="aj-marc-conta">${marcSel.length}</span>)</strong>
-          <button type="button" class="botao pequeno fantasma" id="aj-marc-limpar">Limpar marcadores</button>
+        <div class="seccao-titulo" style="margin-top:20px">11 Inicial Oficial (<span id="aj-onze-cnt">${onzeSel.length}</span>/11)</div>
+        <div id="aj-onze-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"></div>
+        <div style="display:flex;gap:8px;max-width:440px">
+          <input id="aj-onze-extra" placeholder="Adicionar outro jogador ao 11…" />
+          <button type="button" class="botao pequeno" id="aj-onze-add">+ Adicionar</button>
         </div>
-        <div id="aj-marc-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
-        <div style="display:flex;gap:8px;margin-top:8px">
-          <input id="aj-marc-extra" type="text" placeholder="Adicionar outro marcador...">
-          <button type="button" class="botao pequeno" id="aj-marc-add">Adicionar</button>
-        </div>
-      </div>
 
-      <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
-        <button type="button" class="botao principal" id="aj-guardar">Guardar dados oficiais</button>
-        <button type="button" class="botao" id="aj-guardar-recalc">Guardar e recalcular pontos</button>
+        <div class="seccao-titulo" style="margin-top:20px">Marcadores Oficiais do Benfica (<span id="aj-marc-cnt">${marcSel.length}</span>)</div>
+        <div id="aj-marc-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"></div>
+        <div style="display:flex;gap:8px;max-width:440px">
+          <input id="aj-marc-extra" placeholder="Adicionar marcador…" />
+          <button type="button" class="botao pequeno" id="aj-marc-add">+ Adicionar</button>
+        </div>
+
+        <label style="display:block;margin-top:16px">Notas internas (opcional)
+          <input id="aj-notas" value="${esc(j.notas_admin || '')}" placeholder="Ex.: 11 introduzido manualmente após falha da API" />
+        </label>
+
+        <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
+          <button type="button" class="botao principal" id="aj-guardar">Guardar jogo</button>
+          <button type="button" class="botao" id="aj-guardar-recalc">Guardar e recalcular pontos</button>
+        </div>
       </div>
     </div>
   `;
 
-  function pintarChips() {
-    const todos = Array.from(new Set([...plantel, ...onzeSel, ...marcSel]));
-    $('#aj-onze-conta').textContent = onzeSel.length;
-    $('#aj-marc-conta').textContent = marcSel.length;
+  const todosJogadores = Array.from(new Set([...plantel, ...onzeSel, ...marcSel])).sort((a, b) => a.localeCompare(b, 'pt'));
 
-    $('#aj-onze-chips').innerHTML = todos.map(nome => {
+  function desenharChips() {
+    $('#aj-onze-cnt').textContent = String(onzeSel.length);
+    $('#aj-marc-cnt').textContent = String(marcSel.length);
+    $('#aj-onze-chips').innerHTML = todosJogadores.map(nome => {
       const ativo = onzeSel.includes(nome);
-      return `<button type="button" class="botao pequeno ${ativo ? 'principal' : 'fantasma'}" data-onze="${esc(nome)}">${esc(nome)}</button>`;
+      return `<button type="button" class="botao pequeno ${ativo ? 'principal' : ''}" data-onze-j="${esc(nome)}">${esc(nome)}</button>`;
     }).join('');
-    $$('[data-onze]', editor).forEach(b => {
+    $('#aj-marc-chips').innerHTML = todosJogadores.map(nome => {
+      const ativo = marcSel.includes(nome);
+      return `<button type="button" class="botao pequeno ${ativo ? 'principal' : ''}" data-marc-j="${esc(nome)}">${esc(nome)}</button>`;
+    }).join('');
+
+    $$('[data-onze-j]', ed).forEach(b => {
       b.onclick = () => {
-        const n = b.dataset.onze;
-        if (onzeSel.includes(n)) onzeSel = onzeSel.filter(x => x !== n);
+        const n = b.dataset.onzeJ;
+        const i = onzeSel.indexOf(n);
+        if (i >= 0) onzeSel.splice(i, 1);
         else if (onzeSel.length < 11) onzeSel.push(n);
-        else aviso('Já escolheste 11 titulares. Retira um antes de acrescentar outro.', true);
-        pintarChips();
+        else aviso('O 11 inicial só pode ter 11 jogadores.', true);
+        desenharChips();
       };
     });
-
-    $('#aj-marc-chips').innerHTML = todos.map(nome => {
-      const ativo = marcSel.includes(nome);
-      return `<button type="button" class="botao pequeno ${ativo ? 'principal' : 'fantasma'}" data-marc="${esc(nome)}">${esc(nome)}</button>`;
-    }).join('');
-    $$('[data-marc]', editor).forEach(b => {
+    $$('[data-marc-j]', ed).forEach(b => {
       b.onclick = () => {
-        const n = b.dataset.marc;
-        if (marcSel.includes(n)) marcSel = marcSel.filter(x => x !== n);
+        const n = b.dataset.marcJ;
+        const i = marcSel.indexOf(n);
+        if (i >= 0) marcSel.splice(i, 1);
         else marcSel.push(n);
-        pintarChips();
+        desenharChips();
       };
     });
   }
-  pintarChips();
+  desenharChips();
 
-  $('#aj-fechar').onclick = () => { editor.innerHTML = ''; };
-  $('#aj-onze-limpar').onclick = () => { onzeSel = []; pintarChips(); };
-  $('#aj-marc-limpar').onclick = () => { marcSel = []; pintarChips(); };
   $('#aj-onze-add').onclick = () => {
     const v = $('#aj-onze-extra').value.trim();
     if (!v) return;
+    if (!todosJogadores.includes(v)) todosJogadores.push(v);
     if (!onzeSel.includes(v) && onzeSel.length < 11) onzeSel.push(v);
     $('#aj-onze-extra').value = '';
-    pintarChips();
+    desenharChips();
   };
   $('#aj-marc-add').onclick = () => {
     const v = $('#aj-marc-extra').value.trim();
     if (!v) return;
+    if (!todosJogadores.includes(v)) todosJogadores.push(v);
     if (!marcSel.includes(v)) marcSel.push(v);
     $('#aj-marc-extra').value = '';
-    pintarChips();
+    desenharChips();
   };
+  $('#aj-fechar-ed').onclick = () => { ed.innerHTML = ''; };
 
-  async function salvar(recalcular) {
-    const jogoId = $('#aj-id').value.trim();
+  async function guardar(recalcular) {
+    const id = $('#aj-id').value.trim();
     const adv = $('#aj-adv').value.trim();
     const inicioVal = $('#aj-inicio').value;
-    if (!jogoId || !adv || !inicioVal) {
-      aviso('Preenche o ID, o adversário e a data/hora do jogo.', true);
+    if (!id || !adv || !inicioVal) {
+      aviso('Preenche o ID, o adversário e a data/hora de início.', true);
       return;
     }
-    const gslbRaw = $('#aj-gslb').value.trim();
-    const grivRaw = $('#aj-griv').value.trim();
-    const gslb = gslbRaw === '' ? null : Number(gslbRaw);
-    const griv = grivRaw === '' ? null : Number(grivRaw);
-    const temRes = Number.isInteger(gslb) && Number.isInteger(griv);
-    const corpo = {
-      jogo_id: jogoId,
-      competicao: $('#aj-comp').value.trim(),
+    const gbRaw = $('#aj-gb').value.trim();
+    const grRaw = $('#aj-gr').value.trim();
+    const payload = {
+      jogo_id: id,
+      competicao: $('#aj-comp').value.trim() || 'Liga Portugal',
       adversario: adv,
       benfica_casa: $('#aj-casa').value === 'true',
       inicio_at: new Date(inicioVal).toISOString(),
       estado: $('#aj-estado').value,
       onze_oficial: onzeSel,
+      onze_fonte: onzeSel.length >= 11 ? 'manual' : 'pendente',
+      onze_atualizado_at: onzeSel.length >= 11 ? new Date().toISOString() : j.onze_atualizado_at || null,
+      golos_benfica: gbRaw === '' ? null : Number(gbRaw),
+      golos_rival: grRaw === '' ? null : Number(grRaw),
       marcadores_oficiais: marcSel,
-      golos_benfica: temRes ? gslb : null,
-      golos_rival: temRes ? griv : null,
       mvp_oficial: $('#aj-mvp').value.trim() || null,
-      origem_onze: onzeSel.length === 11 ? 'manual' : 'pendente',
-      origem_resultado: temRes ? 'manual' : 'pendente',
-      editado_por: (CFG && CFG.nome) || 'gestor',
-      editado_em: new Date().toISOString(),
+      notas_admin: $('#aj-notas').value.trim() || null,
       atualizado_em: new Date().toISOString()
     };
-
     try {
       await adeptosRest('adeptos_jogos', {
         method: 'POST',
-        headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify(corpo)
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: payload
       });
       if (recalcular) {
-        const res = await rpc('adeptos_recalcular_jogo', { p_jogo_id: jogoId });
+        const res = await rpc('adeptos_recalcular_jogo', { p_jogo_id: id });
         aviso(`Jogo guardado e pontos recalculados (${(res && res.previsoes_recalculadas) || 0} previsões).`);
       } else {
-        aviso('Dados oficiais do jogo guardados.');
+        aviso('Jogo guardado com sucesso.');
       }
+      ed.innerHTML = '';
       ecraAdeptosJogo(alvo);
     } catch (e) {
       aviso('Erro ao guardar jogo: ' + e.message, true);
     }
   }
 
-  $('#aj-guardar').onclick = () => salvar(false);
-  $('#aj-guardar-recalc').onclick = () => salvar(true);
-  editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#aj-guardar').onclick = () => guardar(false);
+  $('#aj-guardar-recalc').onclick = () => guardar(true);
+  ed.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 /* =========================================================================
-   ECRÃ 2: CAIXA ESPECIAL DE RECLAMAÇÕES DE PONTOS (SEPARADA DAS MENSAGENS)
+   ECRÃ 2: LIGAS PRIVADAS (V2.0) — VISÃO GERAL E MODERAÇÃO
    ========================================================================= */
-async function ecraAdeptosReclamacoes(alvo, filtroEstado) {
-  const filtro = filtroEstado || 'aberta';
+async function ecraAdeptosLigas(alvo) {
   alvo.innerHTML = `
     <div class="cartao">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-        <div>
-          <h3 style="margin:0">Reclamações de Pontos</h3>
-          <p class="suave" style="margin:4px 0 0">Caixa exclusiva para adeptos reportarem erros nos pontos (separada das mensagens gerais). Podes corrigir os pontos diretamente aqui.</p>
+      <header>
+        <h3>Ligas Privadas (V2.0)</h3>
+        <div class="acoes">
+          <button type="button" class="botao pequeno" id="al-recarregar">Atualizar</button>
         </div>
-        <div style="display:flex;gap:6px">
-          <button type="button" class="botao pequeno ${filtro === 'aberta' ? 'principal' : 'fantasma'}" data-rf="aberta">Abertas</button>
-          <button type="button" class="botao pequeno ${filtro === 'resolvida' ? 'principal' : 'fantasma'}" data-rf="resolvida">Resolvidas</button>
-          <button type="button" class="botao pequeno ${filtro === 'todas' ? 'principal' : 'fantasma'}" data-rf="todas">Todas</button>
-        </div>
+      </header>
+      <div class="cartao-corpo">
+        <p class="suave" style="margin:0">Visão geral das ligas criadas pelos adeptos, pedidos pendentes por código e convites diretos de uso único.</p>
       </div>
     </div>
-    <div id="ar-lista"><div class="cartao"><p class="suave">A carregar reclamações...</p></div></div>
+    <div id="al-lista"><div class="cartao"><div class="cartao-corpo"><p class="suave">A carregar ligas privadas…</p></div></div></div>
   `;
-
-  $$('[data-rf]', alvo).forEach(b => {
-    b.onclick = () => ecraAdeptosReclamacoes(alvo, b.dataset.rf);
-  });
+  $('#al-recarregar').onclick = () => ecraAdeptosLigas(alvo);
 
   if (CFG.modo === 'local') {
-    $('#ar-lista').innerHTML = '<div class="cartao"><p class="suave">Modo local: entra com a tua conta de administrador para gerir reclamações reais.</p></div>';
+    $('#al-lista').innerHTML = '<div class="cartao"><div class="cartao-corpo"><p class="suave">Modo local: entra com conta de administrador para consultar as ligas privadas.</p></div></div>';
     return;
   }
 
-  let lista = [];
   try {
-    const q = filtro === 'todas'
-      ? 'adeptos_reclamacoes?order=criado_em.desc&limit=50'
-      : `adeptos_reclamacoes?estado=eq.${encodeURIComponent(filtro)}&order=criado_em.desc&limit=50`;
-    lista = await adeptosRest(q) || [];
-    if (filtro === 'aberta') ADEPTOS_RECL_ABERTAS = lista.length;
-  } catch (e) {
-    $('#ar-lista').innerHTML = `<div class="cartao"><p class="erro">Não foi possível ler <code>adeptos_reclamacoes</code>: ${esc(e.message)}</p></div>`;
-    return;
-  }
+    const [ligas, membros, pedidos] = await Promise.all([
+      adeptosRest('adeptos_ligas?order=criada_em.desc&limit=50'),
+      adeptosRest('adeptos_ligas_membros?select=liga_id,user_id&limit=2000').catch(() => []),
+      adeptosRest('adeptos_ligas_pedidos?estado=eq.pendente&select=liga_id,id&limit=1000').catch(() => [])
+    ]);
+    const lista = ligas || [];
+    if (!lista.length) {
+      $('#al-lista').innerHTML = '<div class="cartao"><div class="cartao-corpo"><p class="suave" style="margin:0">Ainda não existem ligas privadas criadas na V2.0.</p></div></div>';
+      return;
+    }
+    const porLigaM = {};
+    (membros || []).forEach(m => { porLigaM[m.liga_id] = (porLigaM[m.liga_id] || 0) + 1; });
+    const porLigaP = {};
+    (pedidos || []).forEach(p => { porLigaP[p.liga_id] = (porLigaP[p.liga_id] || 0) + 1; });
 
-  if (!lista.length) {
-    $('#ar-lista').innerHTML = `<div class="cartao"><p class="suave">Sem reclamações ${filtro === 'aberta' ? 'abertas' : ''} neste momento.</p></div>`;
-    return;
-  }
-
-  $('#ar-lista').innerHTML = lista.map(r => `
-    <div class="cartao" data-recl="${r.id}">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-        <div>
-          <strong>${esc(r.nome_adepto || 'Adepto')}</strong>
-          <span style="margin-left:8px;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:#3a282c;color:#f4d084">${esc(r.tema || 'Geral')}</span>
-          ${r.jogo_id ? `<span class="suave" style="margin-left:8px;font-size:12px">Jogo: ${esc(r.jogo_id)}</span>` : ''}
-        </div>
-        <span class="suave" style="font-size:12px">${fmtDataHoraPt(r.criado_em)} · <strong>${esc(r.estado)}</strong></span>
+    $('#al-lista').innerHTML = lista.map(l => `
+      <div class="cartao">
+        <header>
+          <div>
+            <h3>${esc(l.nome)}</h3>
+            <div style="font-size:.78rem;color:var(--suave);margin-top:2px">Código: <strong>${esc(l.codigo)}</strong> · Criada a ${fmtDataHoraPt(l.criada_em)}</div>
+          </div>
+          <div class="acoes">
+            <span class="pilula ok">${porLigaM[l.id] || 0} membro(s)</span>
+            ${(porLigaP[l.id] || 0) > 0 ? `<span class="pilula espera">${porLigaP[l.id]} pedido(s) pendente(s)</span>` : ''}
+          </div>
+        </header>
       </div>
-      <p style="margin:10px 0;white-space:pre-wrap">${esc(r.mensagem)}</p>
-      ${r.estado === 'aberta' ? `
-        <div style="display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:end;margin-top:10px">
-          <label style="margin:0">Ajuste de pontos
-            <input type="number" class="ar-pts" value="0" placeholder="+5 ou -2">
-          </label>
-          <label style="margin:0">Resposta / nota do gestor
-            <input type="text" class="ar-resp" placeholder="Ex: Confirmado, +5 pontos atribuídos ao teu ranking.">
-          </label>
-        </div>
-        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-          <button type="button" class="botao pequeno principal" data-ar-acao="resolvida">Aplicar ajuste e resolver</button>
-          <button type="button" class="botao pequeno fantasma" data-ar-acao="rejeitada">Fechar sem ajuste</button>
-        </div>
-      ` : `
-        <div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,0.04);font-size:13px">
-          <strong>Resolvido por ${esc(r.resolvido_por || 'gestor')}</strong> (${fmtDataHoraPt(r.resolvido_em)})
-          ${r.pontos_ajustados ? ` · Ajuste: <strong>${r.pontos_ajustados > 0 ? '+' : ''}${r.pontos_ajustados} pts</strong>` : ''}
-          ${r.resposta_gestor ? `<div class="suave" style="margin-top:4px">${esc(r.resposta_gestor)}</div>` : ''}
-        </div>
-      `}
-    </div>
-  `).join('');
+    `).join('');
+  } catch (e) {
+    $('#al-lista').innerHTML = `<div class="cartao"><div class="cartao-corpo"><p class="erro" style="margin:0">Erro ao carregar ligas privadas: ${esc(e.message)}</p></div></div>`;
+  }
+}
 
-  $$('[data-ar-acao]', alvo).forEach(btn => {
-    btn.onclick = async () => {
-      const card = btn.closest('[data-recl]');
-      const id = Number(card.dataset.recl);
-      const acao = btn.dataset.arAcao;
-        const ptsRaw = parseInt(card.querySelector('.ar-pts').value || '0', 10);
-        const pts = acao === 'resolvida' && Number.isInteger(ptsRaw) ? ptsRaw : 0;
-        const resp = card.querySelector('.ar-resp').value.trim();
-        btn.disabled = true;
-        try {
-          await rpc('adeptos_admin_resolver_reclamacao', {
-            p_id: id,
-            p_estado: acao,
-            p_pontos_ajustados: pts,
-            p_resposta: resp
-          });
-          aviso(acao === 'resolvida' ? 'Reclamação resolvida e pontos atualizados.' : 'Reclamação fechada.');
-          await contarReclamacoesPontosAbertas();
-          if (typeof montaMenu === 'function') montaMenu();
-          ecraAdeptosReclamacoes(alvo, filtro);
-      } catch (e) {
-        aviso('Erro ao resolver reclamação: ' + e.message, true);
-        btn.disabled = false;
+/* =========================================================================
+   ECRÃ 3: RECLAMAÇÕES DE PONTOS (CAIXA EXCLUSIVA + CORREÇÃO DIRETA)
+   ========================================================================= */
+async function ecraAdeptosReclamacoes(alvo) {
+  let filtro = 'aberta';
+  alvo.innerHTML = `
+    <div class="cartao">
+      <header>
+        <div>
+          <h3>Reclamações de Pontos</h3>
+          <div style="font-size:.82rem;color:var(--suave);margin-top:2px">Caixa exclusiva separada das mensagens gerais — podes corrigir os pontos diretamente aqui.</div>
+        </div>
+        <div class="acoes">
+          <button type="button" class="botao pequeno principal" data-rf="aberta">Abertas</button>
+          <button type="button" class="botao pequeno" data-rf="resolvida">Resolvidas</button>
+          <button type="button" class="botao pequeno" data-rf="todas">Todas</button>
+        </div>
+      </header>
+    </div>
+    <div id="ar-lista"><div class="cartao"><div class="cartao-corpo"><p class="suave">A carregar reclamações…</p></div></div></div>
+  `;
+
+  async function carregarLista() {
+    if (CFG.modo === 'local') {
+      $('#ar-lista').innerHTML = '<div class="cartao"><div class="cartao-corpo"><p class="suave" style="margin:0">Modo local: entra com conta de administrador para consultar reclamações.</p></div></div>';
+      return;
+    }
+    try {
+      const q = filtro === 'todas'
+        ? 'adeptos_reclamacoes?order=criada_em.desc&limit=50'
+        : `adeptos_reclamacoes?estado=eq.${filtro}&order=criada_em.desc&limit=50`;
+      const lista = await adeptosRest(q) || [];
+      if (!lista.length) {
+        $('#ar-lista').innerHTML = `<div class="cartao"><div class="cartao-corpo"><p class="suave" style="margin:0">Sem reclamações ${filtro === 'aberta' ? 'abertas' : ''} neste momento.</p></div></div>`;
+        return;
       }
+
+      $('#ar-lista').innerHTML = lista.map(r => {
+        const aberta = r.estado === 'aberta';
+        const clsEst = aberta ? 'mau' : 'ok';
+        return `
+          <div class="cartao" data-recl-id="${r.id}">
+            <header>
+              <div>
+                <h3>${esc(r.nome_adepto || 'Adepto')} · Jogo ${esc(r.jogo_id)}</h3>
+                <div style="font-size:.78rem;color:var(--suave);margin-top:2px">Categoria: <strong>${esc(r.categoria)}</strong> · ${fmtDataHoraPt(r.criada_em)}</div>
+              </div>
+              <div class="acoes">
+                <span class="pilula ${clsEst}">${esc(r.estado.toUpperCase())}</span>
+              </div>
+            </header>
+            <div class="cartao-corpo">
+              <div class="mensagem" style="margin-bottom:14px">${esc(r.mensagem)}</div>
+              ${aberta ? `
+                <div style="display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:end">
+                  <label>Ajuste de pontos
+                    <input type="number" min="-50" max="50" value="0" data-ajuste="${r.id}" />
+                  </label>
+                  <label>Resposta para o adepto
+                    <input value="" placeholder="Ex.: Confirmado, foram atribuídos +2 pontos." data-resp="${r.id}" />
+                  </label>
+                </div>
+                <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+                  <button type="button" class="botao pequeno principal" data-resolver="${r.id}" data-estado="resolvida">Corrigir pontos e resolver</button>
+                  <button type="button" class="botao pequeno fantasma" data-resolver="${r.id}" data-estado="rejeitada">Recusar sem alterar pontos</button>
+                </div>
+              ` : `
+                <div style="font-size:.86rem;color:var(--suave)">
+                  Ajuste aplicado: <strong>${r.ajuste_pontos >= 0 ? '+' : ''}${r.ajuste_pontos} pts</strong>
+                  ${r.resposta_admin ? ` · Resposta: <em>${esc(r.resposta_admin)}</em>` : ''}
+                  · Resolvida em ${fmtDataHoraPt(r.resolvida_em)}
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      $$('[data-resolver]', alvo).forEach(btn => {
+        btn.onclick = async () => {
+          const id = Number(btn.dataset.resolver);
+          const estado = btn.dataset.estado;
+          const ajuste = estado === 'rejeitada' ? 0 : Number($(`[data-ajuste="${id}"]`, alvo).value || 0);
+          const resposta = ($(`[data-resp="${id}"]`, alvo).value || '').trim();
+          btn.disabled = true;
+          try {
+            await rpc('adeptos_admin_resolver_reclamacao', {
+              p_reclamacao_id: id,
+              p_ajuste_pontos: ajuste,
+              p_resposta: resposta || (estado === 'rejeitada' ? 'Pontos confirmados como corretos.' : 'Pontos corrigidos pela equipa BI.'),
+              p_estado: estado
+            });
+            aviso(estado === 'rejeitada' ? 'Reclamação encerrada.' : `Pontos ajustados (${ajuste >= 0 ? '+' : ''}${ajuste} pts) e reclamação resolvida.`);
+            carregarLista();
+          } catch (e) {
+            aviso('Erro ao resolver reclamação: ' + e.message, true);
+            btn.disabled = false;
+          }
+        };
+      });
+    } catch (e) {
+      $('#ar-lista').innerHTML = `<div class="cartao"><div class="cartao-corpo"><p class="erro" style="margin:0">Erro ao ler <code>adeptos_reclamacoes</code>: ${esc(e.message)}</p></div></div>`;
+    }
+  }
+
+  $$('[data-rf]', alvo).forEach(b => {
+    b.onclick = () => {
+      filtro = b.dataset.rf;
+      $$('[data-rf]', alvo).forEach(x => x.classList.toggle('principal', x === b));
+      carregarLista();
     };
   });
+
+  carregarLista();
 }

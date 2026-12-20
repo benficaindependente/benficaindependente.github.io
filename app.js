@@ -3465,14 +3465,15 @@ ECRAS = [
   { chave: 'posicoes', nome: 'Posições do plantel', grupo: 'conteudos', desenhar: ecraPosicoes },
   // 📅 Agendado: só para ver e gerir quando cada coisa sai e termina
   { chave: 'agendado', nome: 'Agendamentos', grupo: 'agendado', desenhar: ecraAgendado },
-  // 👥 Adeptos: tudo o que pertence à Área dos Adeptos (sem duplicações)
+  // 👥 Adeptos: tudo o que pertence à Área dos Adeptos V2.0 (sem duplicações)
   { chave: 'a_jogo', nome: 'Jogo dos Adeptos', grupo: 'adeptos', desenhar: ecraAdeptosJogo },
-  { chave: 'a_reclamacoes', nome: 'Reclamações de pontos', grupo: 'adeptos', desenhar: ecraAdeptosReclamacoes },
+  { chave: 'a_ligas', nome: 'Ligas Privadas', grupo: 'adeptos', desenhar: ecraAdeptosLigas },
+  { chave: 'a_reclamacoes', nome: 'Reclamações', grupo: 'adeptos', desenhar: ecraAdeptosReclamacoes },
   { chave: 'quiz', nome: 'Quiz', grupo: 'adeptos', desenhar: ecraQuiz },
-  { chave: 'mvp', nome: 'Homem do jogo (MVP)', grupo: 'adeptos', desenhar: a => ecraVotacoes(a, 'mvp') },
-  { chave: 'prognosticos', nome: 'Prognósticos (V71)', grupo: 'adeptos', desenhar: ecraPrognosticos },
+  { chave: 'mvp', nome: 'MVP', grupo: 'adeptos', desenhar: a => ecraVotacoes(a, 'mvp') },
   { chave: 'a_rankings', nome: 'Rankings', grupo: 'adeptos', desenhar: ecraAdeptosRankings },
   { chave: 'a_resumo', nome: 'Participantes', grupo: 'adeptos', desenhar: ecraAdeptosResumo },
+  { chave: 'prognosticos', nome: 'Prognósticos (V71)', grupo: 'adeptos', desenhar: ecraPrognosticos },
   { chave: 'a_quando', nome: 'Acessos', grupo: 'adeptos', desenhar: ecraAdeptosQuando },
   { chave: 'a_quem', nome: 'Origem e idades', grupo: 'adeptos', desenhar: ecraAdeptosQuem },
   { chave: 'estatisticas', nome: 'Uso da app', grupo: 'adeptos', desenhar: ecraEstatisticasApp },
