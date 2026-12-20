@@ -3466,9 +3466,9 @@ ECRAS = [
   // 📅 Agendado: só para ver e gerir quando cada coisa sai e termina
   { chave: 'agendado', nome: 'Agendamentos', grupo: 'agendado', desenhar: ecraAgendado },
   // 👥 Adeptos: tudo o que pertence à Área dos Adeptos V2.0 (sem duplicações)
-  { chave: 'a_jogo', nome: 'Jogo dos Adeptos', grupo: 'adeptos', desenhar: ecraAdeptosJogo },
-  { chave: 'a_ligas', nome: 'Ligas Privadas', grupo: 'adeptos', desenhar: ecraAdeptosLigas },
-  { chave: 'a_reclamacoes', nome: 'Reclamações', grupo: 'adeptos', desenhar: ecraAdeptosReclamacoes },
+  { chave: 'a_jogo', nome: 'Jogo dos Adeptos', grupo: 'adeptos', desenhar: alvo => typeof ecraAdeptosJogo === 'function' ? ecraAdeptosJogo(alvo) : (alvo.innerHTML = '<div class="cartao"><div class="cartao-corpo"><p class="suave">A atualizar módulo… faz Ctrl+F5 para recarregar.</p></div></div>') },
+  { chave: 'a_ligas', nome: 'Ligas Privadas', grupo: 'adeptos', desenhar: alvo => typeof ecraAdeptosLigas === 'function' ? ecraAdeptosLigas(alvo) : (alvo.innerHTML = '<div class="cartao"><div class="cartao-corpo"><p class="suave">A atualizar módulo… faz Ctrl+F5 para recarregar.</p></div></div>') },
+  { chave: 'a_reclamacoes', nome: 'Reclamações', grupo: 'adeptos', desenhar: alvo => typeof ecraAdeptosReclamacoes === 'function' ? ecraAdeptosReclamacoes(alvo) : (alvo.innerHTML = '<div class="cartao"><div class="cartao-corpo"><p class="suave">A atualizar módulo… faz Ctrl+F5 para recarregar.</p></div></div>') },
   { chave: 'quiz', nome: 'Quiz', grupo: 'adeptos', desenhar: ecraQuiz },
   { chave: 'mvp', nome: 'MVP', grupo: 'adeptos', desenhar: a => ecraVotacoes(a, 'mvp') },
   { chave: 'a_rankings', nome: 'Rankings', grupo: 'adeptos', desenhar: ecraAdeptosRankings },
