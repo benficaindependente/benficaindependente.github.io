@@ -495,10 +495,11 @@ async function ecraAdeptosLigas(alvo) {
   }
 
   try {
-    const [ligas, membros, pedidos] = await Promise.all([
-      adeptosRest('adeptos_ligas?order=criada_em.desc&limit=50'),
-      adeptosRest('adeptos_ligas_membros?select=liga_id,user_id&limit=2000').catch(() => []),
-      adeptosRest('adeptos_ligas_pedidos?estado=eq.pendente&select=liga_id,id&limit=1000').catch(() => [])
+    const [ligas, membros, pedidos, chats] = await Promise.all([
+      adeptosRest('adeptos_ligas?order=criada_em.desc&limit=100'),
+      adeptosRest('adeptos_ligas_membros?select=liga_id,user_id,entrou_em&limit=2000').catch(() => []),
+      adeptosRest('adeptos_ligas_pedidos?estado=eq.pendente&select=liga_id,id,criado_em&limit=1000').catch(() => []),
+      adeptosRest('adeptos_ligas_chat?select=liga_id,criado_em&order=criado_em.desc&limit=2000').catch(() => [])
     ]);
     const lista = ligas || [];
     if (!lista.length) {
@@ -506,24 +507,74 @@ async function ecraAdeptosLigas(alvo) {
       return;
     }
     const porLigaM = {};
-    (membros || []).forEach(m => { porLigaM[m.liga_id] = (porLigaM[m.liga_id] || 0) + 1; });
+    const ultimaAtiv = {};
+    const registarAtiv = (ligaId, iso) => {
+      if (!iso) return;
+      const ms = Date.parse(iso);
+      if (!isNaN(ms) && (!ultimaAtiv[ligaId] || ms > ultimaAtiv[ligaId])) ultimaAtiv[ligaId] = ms;
+    };
+    lista.forEach(l => registarAtiv(l.id, l.criada_em));
+    (membros || []).forEach(m => {
+      porLigaM[m.liga_id] = (porLigaM[m.liga_id] || 0) + 1;
+      registarAtiv(m.liga_id, m.entrou_em);
+    });
     const porLigaP = {};
-    (pedidos || []).forEach(p => { porLigaP[p.liga_id] = (porLigaP[p.liga_id] || 0) + 1; });
+    (pedidos || []).forEach(p => {
+      porLigaP[p.liga_id] = (porLigaP[p.liga_id] || 0) + 1;
+      registarAtiv(p.liga_id, p.criado_em);
+    });
+    (chats || []).forEach(c => registarAtiv(c.liga_id, c.criado_em));
 
-    $('#al-lista').innerHTML = lista.map(l => `
-      <div class="cartao">
+    const UM_ANO_MS = 365 * 24 * 60 * 60 * 1000;
+    const agora = Date.now();
+    const inativas = lista.filter(l => (agora - (ultimaAtiv[l.id] || 0)) >= UM_ANO_MS);
+
+    const alertaInativas = inativas.length > 0 ? `
+      <div class="cartao" style="border-color:rgba(244,67,54,.55);background:rgba(244,67,54,.08)">
+        <div class="cartao-corpo">
+          <strong style="color:#ff8a80">Alerta de inatividade (+1 ano): ${inativas.length} liga(s) sem qualquer interação há mais de 1 ano.</strong>
+          <p class="suave" style="margin:4px 0 0">Recomenda-se eliminar ligas abandonadas para manter a base de dados limpa.</p>
+        </div>
+      </div>` : '';
+
+    $('#al-lista').innerHTML = alertaInativas + lista.map(l => {
+      const ultMs = ultimaAtiv[l.id] || Date.parse(l.criada_em) || agora;
+      const inativa = (agora - ultMs) >= UM_ANO_MS;
+      const ultTxt = fmtDataHoraPt(new Date(ultMs).toISOString());
+      return `
+      <div class="cartao" ${inativa ? 'style="border-color:rgba(244,67,54,.5)"' : ''}>
         <header>
           <div>
             <h3>${esc(l.nome)}</h3>
-            <div style="font-size:.78rem;color:var(--suave);margin-top:2px">Código: <strong>${esc(l.codigo)}</strong> · Criada a ${fmtDataHoraPt(l.criada_em)}</div>
+            <div style="font-size:.78rem;color:var(--suave);margin-top:2px">
+              Código: <strong>${esc(l.codigo)}</strong> · Criada a ${fmtDataHoraPt(l.criada_em)} · Última interação: ${ultTxt}
+            </div>
           </div>
           <div class="acoes">
             <span class="pilula ok">${porLigaM[l.id] || 0} membro(s)</span>
             ${(porLigaP[l.id] || 0) > 0 ? `<span class="pilula espera">${porLigaP[l.id]} pedido(s) pendente(s)</span>` : ''}
+            ${inativa ? `<span class="pilula erro">Inativa há +1 ano</span>` : ''}
+            <button type="button" class="botao pequeno perigo al-apagar" data-id="${esc(l.id)}" data-nome="${esc(l.nome)}">Eliminar liga</button>
           </div>
         </header>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
+
+    $('#al-lista').querySelectorAll('.al-apagar').forEach(btn => {
+      btn.onclick = async () => {
+        const id = btn.dataset.id;
+        const nome = btn.dataset.nome || id;
+        if (!confirm(`Tens a certeza que queres eliminar permanentemente a liga "${nome}" (incluindo membros, pedidos e chat)?`)) return;
+        btn.disabled = true;
+        try {
+          await adeptosRest(`adeptos_ligas?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+          ecraAdeptosLigas(alvo);
+        } catch (err) {
+          btn.disabled = false;
+          alert('Erro ao eliminar liga: ' + (err.message || err));
+        }
+      };
+    });
   } catch (e) {
     $('#al-lista').innerHTML = `<div class="cartao"><div class="cartao-corpo"><p class="erro" style="margin:0">Erro ao carregar ligas privadas: ${esc(e.message)}</p></div></div>`;
   }
