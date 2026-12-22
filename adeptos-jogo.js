@@ -427,6 +427,13 @@ async function abrirEditorJogoAdeptos(jogo, alvo) {
     const gbRaw = $('#aj-gb').value.trim();
     const grRaw = $('#aj-gr').value.trim();
     const agora = new Date().toISOString();
+    // Só conta como correção à mão o que o gestor mudou mesmo (os campos vêm preenchidos com o que o robô gravou).
+    // Assim, guardar só o MVP não impede o robô de continuar a ir buscar o resultado e os marcadores.
+    const igualLista = (a, b) => JSON.stringify(Array.isArray(a) ? a : []) === JSON.stringify(Array.isArray(b) ? b : []);
+    const gbNovo = gbRaw === '' ? null : Number(gbRaw);
+    const grNovo = grRaw === '' ? null : Number(grRaw);
+    const resultadoMudou = gbNovo !== (j.golos_benfica ?? null) || grNovo !== (j.golos_rival ?? null) || !igualLista(marcSel, j.marcadores_oficiais);
+    const onzeMudou = !igualLista(onzeSel, j.onze_oficial);
     const payload = {
       jogo_id: id,
       competicao: $('#aj-comp').value.trim() || 'Liga Portugal',
@@ -435,10 +442,10 @@ async function abrirEditorJogoAdeptos(jogo, alvo) {
       inicio_at: new Date(inicioVal).toISOString(),
       estado: $('#aj-estado').value,
       onze_oficial: onzeSel,
-      origem_onze: onzeSel.length >= 11 ? 'manual' : (j.origem_onze || 'pendente'),
-      golos_benfica: gbRaw === '' ? null : Number(gbRaw),
-      golos_rival: grRaw === '' ? null : Number(grRaw),
-      origem_resultado: (gbRaw !== '' && grRaw !== '') ? 'manual' : (j.origem_resultado || 'pendente'),
+      origem_onze: (onzeMudou && onzeSel.length >= 11) ? 'manual' : (j.origem_onze || 'pendente'),
+      golos_benfica: gbNovo,
+      golos_rival: grNovo,
+      origem_resultado: (resultadoMudou && gbNovo !== null && grNovo !== null) ? 'manual' : (j.origem_resultado || 'pendente'),
       marcadores_oficiais: marcSel,
       mvp_oficial: $('#aj-mvp').value.trim() || null,
       editado_por: CFG.nome || CFG.login || 'admin',
