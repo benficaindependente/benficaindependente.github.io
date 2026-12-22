@@ -667,6 +667,7 @@ function marcaDoMenu(chave) {
   if (chave === 'sondagens') return SOND_POR_APROVAR || '';
   if (chave === 'mensagens') return MSG_NOVAS || '';
   if (chave === 'erros') return ERROS_ABERTOS || '';
+  if (chave === 'a_ligas') return (typeof ADEPTOS_DENUNCIAS_ABERTAS !== 'undefined' && ADEPTOS_DENUNCIAS_ABERTAS) || '';
   if (chave === 'a_reclamacoes') return (typeof ADEPTOS_RECL_ABERTAS !== 'undefined' && ADEPTOS_RECL_ABERTAS) || '';
   return '';
 }
@@ -3769,7 +3770,7 @@ async function carregarDados() {
     PRIVADO_OK = true;   // os dados privados passaram para o Supabase
     if (CFG.modo === 'email') { try { EMAILS = await rpcAdmin('bi_admin_email_lista'); } catch (e) { EMAILS = null; } }
     const nomes = Object.keys(FICHEIROS);
-    await Promise.all(nomes.map(lerSeguro).concat([lerRuns(), contarMensagensNovas(), contarErrosAbertos(), contarReclamacoesPontosAbertas(), carregarPrivados(), contarSondagensPorAprovar()]));
+    await Promise.all(nomes.map(lerSeguro).concat([lerRuns(), contarMensagensNovas(), contarErrosAbertos(), contarReclamacoesPontosAbertas(), contarDenunciasAbertas(), carregarPrivados(), contarSondagensPorAprovar()]));
     await calcularAlertasDinheiro();
     // Primeira vez: se ainda não há administradores, o dono do repositório fica como dono da plataforma.
     const a = admins();
