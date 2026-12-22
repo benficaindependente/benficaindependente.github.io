@@ -32,8 +32,27 @@ async function adeptosRest(caminho, opts) {
   return txt ? JSON.parse(txt) : null;
 }
 
+/** Quantas linhas há ao todo (o Supabase nunca devolve mais de 1000 de cada vez, mas sabe contá-las). */
+async function adeptosContar(caminho) {
+  if (CFG.modo === 'email') await renovarSessao();
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${caminho}`, {
+    method: 'HEAD',
+    headers: { apikey: SUPABASE_CHAVE, Authorization: 'Bearer ' + (CFG.modo === 'email' ? CFG.token : SUPABASE_CHAVE), Prefer: 'count=exact' }
+  });
+  const total = Number((r.headers.get('content-range') || '').split('/')[1] || NaN);
+  if (!r.ok || !Number.isFinite(total)) throw new Error(`Supabase (${r.status}): contagem indisponível`);
+  return total;
+}
+
 let ADEPTOS_PLANTEL_CACHE = null;
 let ADEPTOS_RECL_ABERTAS = 0;
+let ADEPTOS_DENUNCIAS_ABERTAS = 0;
+
+async function contarDenunciasAbertas() {
+  if (CFG.modo === 'local' || !CFG.token) { ADEPTOS_DENUNCIAS_ABERTAS = 0; return; }
+  try { ADEPTOS_DENUNCIAS_ABERTAS = await adeptosContar('adeptos_ligas_denuncias?select=id&estado=eq.aberta'); }
+  catch (_) { ADEPTOS_DENUNCIAS_ABERTAS = 0; }
+}
 
 async function contarReclamacoesPontosAbertas() {
   if (CFG.modo === 'local' || !CFG.token) { ADEPTOS_RECL_ABERTAS = 0; return; }
@@ -160,13 +179,13 @@ async function ecraAdeptosJogo(alvo) {
   try {
     const [jogosRes, prevsRes, ligasRes, reclRes] = await Promise.all([
       adeptosRest('adeptos_jogos?order=inicio_at.desc&limit=20'),
-      adeptosRest('adeptos_previsoes?select=jogo_id&limit=1000').catch(() => []),
+      adeptosContar('adeptos_previsoes?select=jogo_id').catch(() => null),
       adeptosRest('adeptos_ligas?select=id&limit=500').catch(() => []),
       adeptosRest('adeptos_reclamacoes?estado=eq.aberta&select=id&limit=500').catch(() => [])
     ]);
     jogos = jogosRes || [];
     $('#aj-kpi-jogos').textContent = String(jogos.length);
-    $('#aj-kpi-prevs').textContent = String((prevsRes || []).length);
+    $('#aj-kpi-prevs').textContent = prevsRes === null ? '?' : String(prevsRes);
     $('#aj-kpi-ligas').textContent = String((ligasRes || []).length);
     $('#aj-kpi-recl').textContent = String((reclRes || []).length);
 
@@ -433,6 +452,9 @@ async function abrirEditorJogoAdeptos(jogo, alvo) {
     const gbNovo = gbRaw === '' ? null : Number(gbRaw);
     const grNovo = grRaw === '' ? null : Number(grRaw);
     const resultadoMudou = gbNovo !== (j.golos_benfica ?? null) || grNovo !== (j.golos_rival ?? null) || !igualLista(marcSel, j.marcadores_oficiais);
+    // Hora mudada à mão num jogo que já existe: o robô deixa de a trocar pela dele.
+    const minuto = v => Math.floor(Date.parse(v) / 60000);
+    const horaMudou = Boolean(jogo) && minuto(new Date(inicioVal).toISOString()) !== minuto(j.inicio_at);
     const onzeMudou = !igualLista(onzeSel, j.onze_oficial);
     const payload = {
       jogo_id: id,
@@ -452,6 +474,7 @@ async function abrirEditorJogoAdeptos(jogo, alvo) {
       editado_em: agora,
       atualizado_em: agora
     };
+    if (horaMudou) payload.hora_manual = true;
     try {
       await adeptosRest('adeptos_jogos', {
         method: 'POST',
@@ -492,6 +515,7 @@ async function ecraAdeptosLigas(alvo) {
         <p class="suave" style="margin:0">Visão geral das ligas criadas pelos adeptos, pedidos pendentes por código e convites diretos de uso único.</p>
       </div>
     </div>
+    <div id="al-denuncias"></div>
     <div id="al-lista"><div class="cartao"><div class="cartao-corpo"><p class="suave">A carregar ligas privadas…</p></div></div></div>
   `;
   $('#al-recarregar').onclick = () => ecraAdeptosLigas(alvo);
@@ -501,6 +525,7 @@ async function ecraAdeptosLigas(alvo) {
     return;
   }
 
+  desenharDenuncias();
   try {
     const [ligas, membros, pedidos, chats] = await Promise.all([
       adeptosRest('adeptos_ligas?order=criada_em.desc&limit=100'),
@@ -587,6 +612,66 @@ async function ecraAdeptosLigas(alvo) {
   }
 }
 
+/** Mensagens do chat das ligas denunciadas pelos adeptos: apagar a mensagem ou fechar sem problema. */
+async function desenharDenuncias() {
+  const caixa = $('#al-denuncias');
+  if (!caixa) return;
+  let lista;
+  try {
+    lista = await adeptosRest('adeptos_ligas_denuncias?estado=eq.aberta&order=criado_em.desc&limit=100' +
+      '&select=id,motivo,criado_em,mensagem_id,mensagem:adeptos_ligas_chat(texto,criado_em),liga:adeptos_ligas(nome)') || [];
+  } catch (e) {
+    caixa.innerHTML = `<div class="cartao"><div class="cartao-corpo"><p class="erro" style="margin:0">Não foi possível ler as denúncias: ${esc(e.message)}</p></div></div>`;
+    return;
+  }
+  // Várias pessoas podem denunciar a mesma mensagem: mostra-se uma vez só.
+  const grupos = new Map();
+  lista.forEach(d => { const g = grupos.get(d.mensagem_id) || []; g.push(d); grupos.set(d.mensagem_id, g); });
+  ADEPTOS_DENUNCIAS_ABERTAS = lista.length;
+  if (!lista.length) { caixa.innerHTML = ''; return; }
+  caixa.innerHTML = [...grupos.values()].map(g => {
+    const d = g[0];
+    const motivos = [...new Set(g.map(x => x.motivo).filter(Boolean))].join(', ') || 'Sem motivo';
+    return `
+      <div class="cartao">
+        <header>
+          <div>
+            <h3>Mensagem denunciada · ${esc((d.liga && d.liga.nome) || 'Liga')}</h3>
+            <div style="font-size:.78rem;color:var(--suave);margin-top:2px">${esc(motivos)} · ${g.length} denúncia(s) · ${fmtDataHoraPt(d.criado_em)}</div>
+          </div>
+        </header>
+        <div class="cartao-corpo">
+          <div class="mensagem" style="margin-bottom:14px">${esc((d.mensagem && d.mensagem.texto) || '')}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="botao pequeno perigo" data-den-apagar="${Number(d.mensagem_id)}">Apagar mensagem</button>
+            <button type="button" class="botao pequeno fantasma" data-den-ok="${Number(d.mensagem_id)}">Não tem problema</button>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+  const tratar = async (btn, fazer, texto) => {
+    btn.disabled = true;
+    try {
+      await fazer();
+      aviso(texto);
+      await desenharDenuncias();
+      if (typeof montaMenu === 'function') montaMenu();
+    } catch (e) {
+      aviso('Erro ao tratar a denúncia: ' + e.message, true);
+      btn.disabled = false;
+    }
+  };
+  $$('[data-den-apagar]', caixa).forEach(b => {
+    b.onclick = () => {
+      if (!confirm('Apagar esta mensagem do chat da liga? Não dá para voltar atrás.')) return;
+      tratar(b, () => adeptosRest(`adeptos_ligas_chat?id=eq.${b.dataset.denApagar}`, { method: 'DELETE' }), 'Mensagem apagada.');
+    };
+  });
+  $$('[data-den-ok]', caixa).forEach(b => {
+    b.onclick = () => tratar(b, () => adeptosRest(`adeptos_ligas_denuncias?mensagem_id=eq.${b.dataset.denOk}&estado=eq.aberta`, { method: 'PATCH', body: { estado: 'sem_problema' } }), 'Denúncia fechada.');
+  });
+}
+
 /* =========================================================================
    ECRÃ 3: RECLAMAÇÕES DE PONTOS (CAIXA EXCLUSIVA + CORREÇÃO DIRETA)
    ========================================================================= */
@@ -625,6 +710,16 @@ async function ecraAdeptosReclamacoes(alvo) {
         return;
       }
 
+      // Nome do jogo em vez do código. Se falhar, mostra-se o código como antes.
+      const nomes = {};
+      const ids = [...new Set(lista.map(r => r.jogo_id).filter(i => /^[\w.-]+$/.test(i || '')))];
+      if (ids.length) {
+        const js = await adeptosRest(`adeptos_jogos?select=jogo_id,adversario,benfica_casa,inicio_at&jogo_id=in.(${ids.join(',')})`).catch(() => []);
+        (js || []).forEach(j => {
+          nomes[j.jogo_id] = (j.benfica_casa ? `Benfica – ${j.adversario}` : `${j.adversario} – Benfica`) + ` (${fmtDataHoraPt(j.inicio_at)})`;
+        });
+      }
+
       $('#ar-lista').innerHTML = lista.map(r => {
         const aberta = r.estado === 'aberta';
         const clsEst = aberta ? 'mau' : 'ok';
@@ -633,7 +728,7 @@ async function ecraAdeptosReclamacoes(alvo) {
           <div class="cartao" data-recl-id="${r.id}">
             <header>
               <div>
-                <h3>${esc(r.nome_adepto || 'Adepto')} · Jogo ${esc(r.jogo_id || '—')}</h3>
+                <h3>${esc(r.nome_adepto || 'Adepto')} · ${esc(nomes[r.jogo_id] || (r.jogo_id ? 'Jogo ' + r.jogo_id : 'Sem jogo indicado'))}</h3>
                 <div style="font-size:.78rem;color:var(--suave);margin-top:2px">Tema: <strong>${esc(r.tema || 'Geral')}</strong> · ${fmtDataHoraPt(r.criado_em)}</div>
               </div>
               <div class="acoes">
