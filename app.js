@@ -2397,12 +2397,13 @@ async function contarSondagensPorAprovar() {
   } catch (e) { SOND_POR_APROVAR = 0; }
 }
 
-function barrasVotos(opcoes, votos) {
-  const total = votos.reduce((a, b) => a + b, 0);
+/** [votantes]: no Homem do jogo cada pessoa escolhe 3, e a percentagem é de pessoas (como na app). */
+function barrasVotos(opcoes, votos, votantes) {
+  const total = votantes ?? votos.reduce((a, b) => a + b, 0);
   return opcoes.map((o, i) => {
     const n = votos[i] || 0, p = total ? Math.round(n / total * 100) : 0;
     return `<div class="voto-linha"><div class="voto-barra" style="width:${p}%"></div><span>${esc(o)}</span><b>${p}% <span class="mini">(${numero(n)})</span></b></div>`;
-  }).join('') + `<div class="mini">${numero(total)} ${total === 1 ? 'voto' : 'votos'}</div>`;
+  }).join('') + (votantes === undefined ? `<div class="mini">${numero(total)} ${total === 1 ? 'voto' : 'votos'}</div>` : '');
 }
 
 /** Data como a app a mostra: "18 nov às 21h30". */
@@ -2553,16 +2554,16 @@ function ecraVotacoes(alvo, modo) {
           <button class="botao pequeno perigo" data-apagar-s="${s.id}">Apagar</button>
         </div></div>`).join('') : '<p class="suave">Ainda não há sondagens deste tipo.</p>'}`,
       modo === 'fotos' ? '<button class="botao pequeno principal" data-nova-fotos>📸 Nova sondagem com fotos</button>' : '<button class="botao pequeno principal" data-nova>＋ Nova sondagem</button>');
-    // Estado da votação de cada jogo: aberta (24 horas a contar do fim do jogo) ou terminada por um administrador.
-    const hdjAberta = j => !j.fechado && j.aberto && Date.now() < new Date(j.aberto).getTime() + 24 * 3600e3;
+    // Estado da votação de cada jogo: aberta (48 horas a contar do fim do jogo) ou terminada por um administrador.
+    const hdjAberta = j => !j.fechado && j.aberto && Date.now() < new Date(j.aberto).getTime() + 48 * 3600e3;
     const hdjEstado = j => j.fechado
       ? `<span class="pilula">Terminada ${esc(dataCurta(j.fechado))}${j.por ? ' por ' + esc(j.por) : ''}</span>`
-      : hdjAberta(j) ? '<span class="pilula ok">Aberta · a decorrer na app</span>' : '<span class="pilula">Terminada (24 horas)</span>';
-    if (modo === 'mvp') html += cartao('Homem do jogo (MVP)', `<p class="suave">Automático: quando o jogo da equipa principal acaba, a votação abre na app (no Início e no ecrã do jogo) e fecha sozinha ao fim de 24 horas. Se estás a fazer o direto, podes <b>terminá-la já</b> com o botão abaixo: a app deixa de aceitar votos e mostra logo o pódio com os 3 mais votados, com percentagem e número de votos. O resultado fica 1 hora no Início e depois só na ficha do jogo.</p>
+      : hdjAberta(j) ? '<span class="pilula ok">Aberta · a decorrer na app</span>' : '<span class="pilula">Terminada (48 horas)</span>';
+    if (modo === 'mvp') html += cartao('Homem do jogo (MVP)', `<p class="suave">Automático: quando o jogo da equipa principal acaba, a votação abre na app (no Início e no ecrã do jogo) e fecha sozinha ao fim de 48 horas. Cada pessoa escolhe 3 jogadores. Se estás a fazer o direto, podes <b>terminá-la já</b> com o botão abaixo: a app deixa de aceitar votos e mostra logo o pódio com os 3 mais votados, com percentagem e número de votos. O resultado fica 24 horas no Início e depois só na ficha do jogo. Os pontos do MVP saem logo a seguir, em cerca de 10 minutos.</p>
       ${hdj.length ? hdj.map(j => `<div class="sondagem">
           <div class="linha-acoes" style="justify-content:space-between"><b>${esc(j.titulo || j.jogo)}</b> ${hdjEstado(j)}</div>
           <div class="mini">${numero(j.total)} ${j.total == 1 ? 'votante' : 'votantes'}${j.ultimo ? ` · último registo ${esc(dataCurta(j.ultimo))}` : ''}</div>
-          ${barrasVotos((j.votos || []).map((t, i) => (['🥇 ', '🥈 ', '🥉 '][i] || '') + t.jogador), (j.votos || []).map(t => t.n))}
+          ${barrasVotos((j.votos || []).map((t, i) => (['🥇 ', '🥈 ', '🥉 '][i] || '') + t.jogador), (j.votos || []).map(t => t.n), Number(j.total) || 0)}
           ${hdjAberta(j) ? `<div class="linha-acoes"><button class="botao pequeno principal" data-fechar-hdj="${esc(j.jogo)}" data-titulo="${esc(j.titulo || j.jogo)}">🏁 Terminar votação agora</button></div>` : ''}</div>`).join('')
         : '<p class="suave">Ainda não houve votações. O jogo aparece aqui assim que acabar e a votação abrir na app.</p>'}`);
     alvo.innerHTML = html;
@@ -3573,17 +3574,23 @@ function ecraDireto(alvo) {
   lerJogoDeHoje().then(g => { const c = $('#jogo-hoje', alvo); if (c) c.innerHTML = cartaoJogo(g); });
   // Botão "Perguntas para o Programa" na app: liga/desliga (a app vê em poucos segundos)
   const bp = $('#botao-perguntas', alvo);
-  let bpLigado = null;
+  let bpLigado = null, bpDesliga = '';
+  // Desliga-se sozinho 4 horas depois de ser ligado (supabase-mvp-3-votos.sql).
+  const bpLer = r => {
+    bpLigado = !!(r && r.ligado);
+    bpDesliga = bpLigado && r.desliga ? new Date(r.desliga).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) : '';
+    bpMostrar();
+  };
   const bpMostrar = () => {
     const sub = $('#sub-botao-perguntas', alvo), pil = $('#pil-botao-perguntas', alvo);
     if (bpLigado === null) return;
-    sub.textContent = bpLigado ? 'Está na app. Carrega para tirar.' : 'Não está na app. Carrega para pôr.';
+    sub.textContent = bpLigado ? `Está na app${bpDesliga ? ` até às ${bpDesliga}` : ''}. Carrega para tirar.` : 'Não está na app. Carrega para pôr.';
     pil.textContent = bpLigado ? 'Ligado' : 'Desligado';
     pil.className = 'pilula' + (bpLigado ? ' ok' : '');
     bp.style.borderColor = bpLigado ? '#ffd400' : '';
   };
   if (CFG.modo !== 'local' && CFG.token) {
-    rpcAdmin('bi_admin_botao_perguntas').then(r => { bpLigado = !!(r && r.ligado); bpMostrar(); })
+    rpcAdmin('bi_admin_botao_perguntas').then(bpLer)
       .catch(() => { const s = $('#sub-botao-perguntas', alvo); if (s) s.textContent = 'Falta correr o ficheiro supabase-botao-perguntas.sql no Supabase'; });
   } else { $('#sub-botao-perguntas', alvo).textContent = 'Só funciona com a sessão iniciada'; }
   bp.addEventListener('click', async () => {
@@ -3591,11 +3598,11 @@ function ecraDireto(alvo) {
     bp.disabled = true;
     try {
       const r = await rpcAdmin('bi_admin_botao_perguntas_guardar', { p_ligado: !bpLigado });
-      bpLigado = !!(r && r.ligado); bpMostrar();
+      bpLer(r);
       if (bpLigado) {
         enviarPush('pergunta', 'Perguntas para o Programa', 'Já podes enviar a tua pergunta para o próximo direto na app.', 'perguntas_' + Date.now());
       }
-      aviso(bpLigado ? 'Botão posto na app e notificação enviada aos adeptos.' : 'Botão tirado da app.');
+      aviso(bpLigado ? 'Botão posto na app por 4 horas e notificação enviada aos adeptos.' : 'Botão tirado da app.');
     } catch (e) { aviso('Não deu para mudar o botão: ' + (e.message || e), true); }
     bp.disabled = false;
   });

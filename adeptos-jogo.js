@@ -143,7 +143,7 @@ async function ecraAdeptosJogo(alvo) {
           <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Fecho do 11</div><strong>3h antes do apito</strong></div>
           <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Prog / Marc / MVP</div><strong>5 min antes do apito</strong></div>
           <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Procura do 11 oficial</div><strong>120 min antes (+ email)</strong></div>
-          <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Apuramento pontos</div><strong>1h pós-fim · MVP 2h</strong></div>
+          <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Apuramento pontos</div><strong>1h pós-fim · MVP no fim da votação</strong></div>
           <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Notificações</div><strong>Pontos + Conquistas (+10m)</strong></div>
           <div class="mensagem" style="padding:10px 12px"><div style="color:var(--suave);font-size:.72rem;text-transform:uppercase">Próximo jogo abre</div><strong>3h após o fim (4h30)</strong></div>
         </div>
