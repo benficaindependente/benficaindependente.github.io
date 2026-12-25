@@ -1460,8 +1460,8 @@ function alertas() {
   if (CFG.modo !== 'local') {
     const status = ler('status') || {};
     if (status.atualizado) {
-      const horas = (Date.now() - new Date(status.atualizado).getTime()) / 3600e3;
-      if (horas > 12) lista.push({ mau: true, texto: `O robô não atualiza os dados há ${Math.round(horas)} horas.` });
+      const horas = (Date.now() - new Date(roboUltimaVez(status)).getTime()) / 3600e3;
+      if (horas > 12) lista.push({ mau: true, texto: `O robô não corre bem há ${Math.round(horas)} horas.` });
     } else {
       lista.push({ mau: true, texto: 'Não consegui ler o estado do robô (status.json).' });
     }
@@ -1492,18 +1492,26 @@ function alertas() {
 }
 let ALERTAS_DINHEIRO = [];
 
+/** Última vez que o robô correu bem. O status.json só é gravado quando há novidades, por isso sozinho não chega. */
+function roboUltimaVez(status) {
+  const boa = (RUNS || []).find(r => r.conclusion === 'success');
+  const datas = [status.atualizado, boa && (boa.updated_at || boa.created_at)].filter(Boolean);
+  return datas.sort((a, b) => new Date(b) - new Date(a))[0] || null;
+}
+
 /** Painel de saúde: usa só o status.json e as execuções já lidas (sem pedidos novos). */
 function cartaoSaude(status) {
   const idade = iso => {
     const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
     return min < 60 ? `há ${min} min` : min < 48 * 60 ? `há ${Math.round(min / 60)} h` : `há ${Math.round(min / 1440)} dias`;
   };
-  const horas = status.atualizado ? (Date.now() - new Date(status.atualizado).getTime()) / 3600e3 : null;
+  const ultima = roboUltimaVez(status);
+  const horas = ultima ? (Date.now() - new Date(ultima).getTime()) / 3600e3 : null;
   const [classe, texto] = horas == null ? ['espera', 'sem informação'] : horas <= 1 ? ['ok', 'em dia'] : horas <= 12 ? ['espera', 'atrasado'] : ['mau', 'parado'];
   return cartao('Saúde do robô', `<p style="margin:0"><span class="pilula ${classe}">${texto}</span>
-    ${status.atualizado ? ` Dados atualizados <b>${idade(status.atualizado)}</b> (${esc(dataCurta(status.atualizado))}).` : ''}
+    ${status.atualizado ? ` Últimas novidades gravadas <b>${idade(status.atualizado)}</b> (${esc(dataCurta(status.atualizado))}).` : ''}
     ${RUNS && RUNS.length ? ` Última execução ${RUNS[0].conclusion === 'success' ? 'correu bem' : 'não correu bem'}, ${idade(RUNS[0].created_at)}.` : ''}</p>
-    <p class="mini" style="margin:6px 0 0">O robô devia correr de 10 em 10 minutos. Se estiver atrasado mais de 1 hora, o despertador pode não estar a funcionar.</p>`);
+    <p class="mini" style="margin:6px 0 0">O robô corre de 10 em 10 minutos e só grava quando há novidades. Se aparecer "atrasado", não corre bem há mais de 1 hora e o despertador pode não estar a funcionar.</p>`);
 }
 
 function ecraPainel(alvo) {
