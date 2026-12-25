@@ -51,7 +51,7 @@ async function lerQuizPublico() {
 
 /* ------------------------- Quiz: quando é que sai ------------------------- */
 const FICHEIRO_QUIZ_ENVIO = 'quiz_envio.json';
-const QUIZ_ENVIO_PADRAO = { modo: 'auto', porSemana: 2, hora: '10:00', inicio: '', envios: {}, atualizado: '', por: '' };
+const QUIZ_ENVIO_PADRAO = { modo: 'auto', porSemana: 2, hora: '10:00', inicio: '', envios: {}, saidas: {}, atualizado: '', por: '' };
 
 async function lerQuizEnvio() {
   try {
@@ -62,23 +62,62 @@ async function lerQuizEnvio() {
   }
 }
 
+/** Grava as perguntas e diz logo aos telemóveis para as lerem. */
+async function gravarPerguntasQuiz(lista, mensagem) {
+  const gravacao = await escreverFicheiro(CFG.repo, 'quiz.json', lista, mensagem);
+  if (gravacao && typeof enviarPush === 'function') enviarPush('quiz_agenda', 'Quiz atualizado', '', gravacao);
+}
+
 /** Grava a agenda do quiz (data/quiz_envio.json), que é o que a app lê. */
 async function guardarQuizEnvio(alteracao, mensagem) {
   carregar(true);
   try {
     const atual = await lerQuizEnvio();
     const novo = Object.assign({}, atual, alteracao);
+    // O que já saiu fica registado, mesmo que depois se tire da app ou se desative o quiz.
+    novo.saidas = Object.assign({}, atual.saidas);
+    [atual.envios, novo.envios].forEach(e => Object.entries(e || {}).forEach(([id, d]) => {
+      if (d && new Date(d).getTime() <= Date.now()) novo.saidas[id] = d;
+    }));
     novo.atualizado = agoraISO();
     novo.por = CFG.login || CFG.nome || '';
-    await escreverFicheiro(CFG.repo, FICHEIRO_QUIZ_ENVIO, novo, mensagem || 'Plataforma: envio do quiz');
+    const gravacao = await escreverFicheiro(CFG.repo, FICHEIRO_QUIZ_ENVIO, novo, mensagem || 'Plataforma: envio do quiz');
+    if (gravacao && typeof enviarPush === 'function') await enviarPush('quiz_agenda', 'Quiz atualizado', '', gravacao);
     aviso('Guardado.');
-    return novo;
+    return Object.assign({ gravacao }, novo);
   } catch (e) {
     aviso(e.message, true);
     return null;
   } finally {
     carregar(false);
   }
+}
+
+/**
+ * Aviso do quiz. "quiz_ja" sai no momento: a app 2.2 traz logo a pergunta. As versões anteriores só a veem
+ * quando o GitHub a mostra (até 10 minutos), por isso o aviso delas ("quiz") espera esse tempo.
+ * Na app nova o segundo é ignorado. Se a página for fechada antes, sai quando voltar a abrir (até 2 horas).
+ */
+const ESPERA_QUIZ_ANTIGAS = 10 * 60000;
+function avisarQuiz(id, pergunta, gravacao) {
+  if (typeof enviarPush !== 'function') return;
+  enviarPush('quiz_ja', '🧠 Quiz do BI', pergunta, id + '@' + (gravacao || Date.now()));
+  try { localStorage.setItem('bi_quiz_por_avisar', JSON.stringify({ id, pergunta, em: Date.now() })); } catch (e) { /* sem armazenamento */ }
+  avisarQuizAntigas();
+}
+function avisarQuizAntigas() {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem('bi_quiz_por_avisar') || 'null'); } catch (e) { /* sem armazenamento */ }
+  if (!p) return;
+  clearTimeout(avisarQuizAntigas.t);
+  avisarQuizAntigas.t = setTimeout(async () => {
+    const guardado = localStorage.getItem('bi_quiz_por_avisar');
+    if (!guardado || JSON.parse(guardado).em !== p.em || !CFG.token) return;
+    localStorage.removeItem('bi_quiz_por_avisar');
+    if (Date.now() - p.em > 2 * 3600000) return;
+    const envio = await lerQuizEnvio();
+    if ((envio.envios || {})[p.id]) enviarPush('quiz', '🧠 Quiz do BI', p.pergunta, p.id);
+  }, Math.max(3000, p.em + ESPERA_QUIZ_ANTIGAS - Date.now()));
 }
 
 /** Próximos momentos do envio automático: X por semana, sempre à hora marcada, a contar de uma data. */
@@ -104,15 +143,13 @@ function slotsQuiz(cfg, quantos) {
 
 /**
  * No automático, as perguntas ainda por enviar ficam nos próximos momentos livres.
- * Só entram as perguntas criadas depois da última vez que a agenda foi gravada:
- * as que já saíram antes disso mantêm a data que têm (não desaparecem da app).
+ * Entram todas as que ainda não saíram. As que já saíram ("saidas") não se repetem.
  */
 function agendaQuiz(cfg, perguntas) {
   const envios = Object.assign({}, cfg.envios || {});
   if (cfg.modo === 'manual') return envios;
-  const corte = cfg.atualizado ? new Date(cfg.atualizado).getTime() : Date.now();
   const livres = (perguntas || [])
-    .filter(q => q && q.id && !envios[q.id] && Number(q.quando) > corte)
+    .filter(q => q && q.id && !envios[q.id] && !(cfg.saidas || {})[q.id])
     .sort((a, b) => Number(a.quando) - Number(b.quando));
   const momentos = slotsQuiz(cfg, livres.length);
   livres.forEach((q, i) => { if (momentos[i]) envios[q.id] = momentos[i].toISOString(); });
@@ -281,8 +318,9 @@ function ecraParticipacao(alvo, quais) {
       const q = quiz.find(x => String(x.id) === String(id));
       const envios = Object.assign({}, envioQuiz.envios);
       envios[id] = agoraISO();
-      if (await guardarQuizEnvio({ envios }, 'Plataforma: enviar o quiz agora')) {
-        if (typeof enviarPush === 'function') enviarPush('quiz', '🧠 Quiz do BI', q ? q.pergunta : 'Nova pergunta do Quiz do BI!', id);
+      const guardado = await guardarQuizEnvio({ envios }, 'Plataforma: enviar o quiz agora');
+      if (guardado) {
+        avisarQuiz(id, q ? q.pergunta : 'Nova pergunta do Quiz do BI!', guardado.gravacao);
         redesenhar();
       }
     }));
@@ -332,7 +370,7 @@ function ecraParticipacao(alvo, quais) {
         const nova = listaAtual.map(x => String(x.id) === String(id)
           ? Object.assign({}, x, { tema: String(v.tema || '').trim(), pergunta: String(v.pergunta).trim(), opcoes, certa, explicacao: String(v.explicacao || '').trim() })
           : x);
-        await escreverFicheiro(CFG.repo, 'quiz.json', nova, 'Plataforma: editar pergunta do quiz');
+        await gravarPerguntasQuiz(nova, 'Plataforma: editar pergunta do quiz');
         aviso('Pergunta atualizada.');
         redesenhar();
       } catch (e) { aviso(e.message || String(e), true); } finally { carregar(false); }
@@ -344,7 +382,7 @@ function ecraParticipacao(alvo, quais) {
         carregar(true);
         const listaAtual = (await lerFicheiro(CFG.repo, 'quiz.json')) || quiz.slice();
         const nova = listaAtual.filter(x => String(x.id) !== String(id));
-        await escreverFicheiro(CFG.repo, 'quiz.json', nova, 'Plataforma: apagar pergunta do quiz');
+        await gravarPerguntasQuiz(nova, 'Plataforma: apagar pergunta do quiz');
         aviso('Pergunta apagada.');
         redesenhar();
       } catch (e) { aviso(e.message || String(e), true); } finally { carregar(false); }

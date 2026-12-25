@@ -167,6 +167,7 @@ async function escreverFicheiro(repo, nome, valor, mensagem) {
   }
   const j = await r.json();
   SHAS[chave] = j.content && j.content.sha;
+  return (j.commit && j.commit.sha) || '';   // a gravação exata: os telemóveis podem lê-la logo
 }
 
 /* Valor por omissão de cada ficheiro. */
@@ -200,8 +201,10 @@ async function alterarFicheiro(nome, alterar, mensagem) {
       if (valor == null) valor = vazio(nome);
       if (alterar(valor) === false) { DADOS[nome] = valor; return false; }
       try {
-        await escreverFicheiro(repoDe(nome), ficheiroDe(nome), valor, mensagem);
+        const gravacao = await escreverFicheiro(repoDe(nome), ficheiroDe(nome), valor, mensagem);
         DADOS[nome] = valor;
+        // Os telemóveis leem já esta gravação (sem isto, um aviso podia demorar horas a chegar ao Android).
+        if (gravacao && CONTEUDO_DA_APP.includes(nome)) enviarPush('conteudo', 'Conteúdo novo', '', gravacao);
         return true;
       } catch (e) {
         if (!e.conflito) throw e;
@@ -2173,7 +2176,7 @@ function ecraConversa(alvo, c) {
       $('[data-responder]', alvo).addEventListener('click', async () => {
         const texto = $('#resposta', alvo).value.trim();
         if (!texto) { aviso('Escreve a resposta primeiro.', true); return; }
-        try { carregar(true); await rpcAdmin('bi_admin_responder', { p_id: c.id, p_texto: texto }); c.estado = 'respondida'; aviso('Resposta enviada.'); ecraConversa(alvo, c); }
+        try { carregar(true); await rpcAdmin('bi_admin_responder', { p_id: c.id, p_texto: texto }); enviarPush('chat', 'Resposta no chat', '', ''); c.estado = 'respondida'; aviso('Resposta enviada.'); ecraConversa(alvo, c); }
         catch (e) { aviso(e.message, true); } finally { carregar(false); }
       });
       const estado = async novo => {
@@ -2270,6 +2273,8 @@ const URL_PUSH = `${SUPABASE_URL}/functions/v1/bi-push`;
 /** Envia uma notificação push imediata para os telemóveis (não bloqueia se a função ainda não existir). */
 async function enviarPush(tipo, titulo, texto, id) {
   if (CFG.modo === 'local' || !CFG.token) return;
+  if (tipo === 'quiz_ja') enviarPushIos('quiz', id);
+  else if (['sondagem', 'quadro', 'pergunta', 'conteudo', 'quiz_agenda'].includes(tipo)) enviarPushIos(tipo, id);
   try {
     const cab = { 'apikey': SUPABASE_CHAVE, 'Content-Type': 'application/json' };
     if (CFG.modo === 'email') { await renovarSessao(); cab['Authorization'] = 'Bearer ' + CFG.token; }
@@ -2279,6 +2284,21 @@ async function enviarPush(tipo, titulo, texto, id) {
       body: JSON.stringify({ gh: CFG.token, tipo, titulo, texto: texto || '', id: id ? String(id) : '' })
     });
   } catch (e) { /* silencioso: não impede de gravar */ }
+}
+
+/** Ficheiros que a app mostra: cada gravação chega logo aos telemóveis. */
+const CONTEUDO_DA_APP = ['notificacoes', 'destaques', 'anuncios', 'publicacoes', 'noticias'];
+
+/** O mesmo aviso, já, para os iPhones (o servidor deles confirma a sessão e lê o que foi publicado). */
+async function enviarPushIos(tipo, id) {
+  if (CFG.modo === 'local' || !CFG.token) return;
+  try {
+    const cab = { 'Content-Type': 'application/json' };
+    if (CFG.modo === 'email') cab['Authorization'] = 'Bearer ' + CFG.token;
+    await fetch('https://ios.benficaindependente.app/api/push/agora', {
+      method: 'POST', headers: cab, body: JSON.stringify({ gh: CFG.token, tipo, id: id ? String(id) : '' })
+    });
+  } catch (e) { /* se falhar, os iPhones são avisados na volta seguinte (2 em 2 minutos) */ }
 }
 const AJUDA = [];   // conversa desta sessão: { eu: true|false, texto }
 let AJUDA_OCUPADO = false;
@@ -2509,7 +2529,7 @@ async function novaSondagem() {
   try {
     carregar(true);
     await rpcAdmin('bi_admin_sondagem_criar', { p_pergunta: v.pergunta, p_opcoes: opcoes, p_fecha: v.fecha ? new Date(v.fecha).toISOString() : null });
-    if (TESTE) enviarPush('sondagem', 'Nova sondagem do BI', v.pergunta, 'sondagem');
+    if (TESTE) enviarPush('sondagem', 'Nova sondagem do BI', v.pergunta, 'sondagem_' + Date.now());
     aviso(TESTE ? 'Sondagem publicada.' : 'Sondagem enviada. Falta a aprovação de outro administrador.');
   } catch (e) { aviso(e.message, true); } finally { carregar(false); }
   if (ECRAS_ATIVO === 'sondagens') redesenhar();
@@ -3750,7 +3770,11 @@ async function acaoAgenda(acao, ref) {
         envios[ref] = new Date(v.quando).toISOString();
       }
       carregar(true);
-      if (await guardarQuizEnvio({ envios }, 'Plataforma: agendamento do quiz')) { aviso('Guardado.'); }
+      const guardado = await guardarQuizEnvio({ envios }, 'Plataforma: agendamento do quiz');
+      if (guardado && acao === 'quiz-agora') {
+        const q = ((await lerFicheiro(CFG.repo, 'quiz.json')) || []).find(x => String(x.id) === String(ref));
+        avisarQuiz(ref, q ? q.pergunta : 'Nova pergunta do Quiz do BI!', guardado.gravacao);
+      }
       return redesenhar();
     }
   } catch (e) { aviso(e.message, true); } finally { carregar(false); }
@@ -3821,6 +3845,7 @@ async function abrirApp() {
     }
   }
   await carregarDados();
+  avisarQuizAntigas();
   $('#ecra-entrar').classList.add('escondido');
   $('#app').classList.remove('escondido');
   $('#barra-modo').textContent = CFG.modo === 'local' ? 'teste' : CFG.modo === 'email' ? 'email' : 'emergência';
