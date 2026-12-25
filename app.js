@@ -1524,6 +1524,7 @@ function ecraPainel(alvo) {
 
   let html = `<div class="grelha">
     <div class="azulejo" data-part="disp"><div class="num">…</div><div class="rot">Instalações (dispositivos)</div></div>
+    <div class="azulejo" data-part="ios"><div class="num">…</div><div class="rot">Instalações iOS</div></div>
     <div class="azulejo" data-part="contas"><div class="num">…</div><div class="rot">Utilizadores registados</div></div>
     ${azulejo(pendMim, 'À espera da tua aprovação')}
     ${azulejo(MSG_NOVAS, 'Mensagens por responder')}
@@ -1585,13 +1586,16 @@ function ecraPainel(alvo) {
   // Números das estatísticas e totalizadores (chegam um pouco depois).
   (async () => {
     try {
-      const [l30, part] = await Promise.all([
+      const [l30, part, ios] = await Promise.all([
         lerEstatisticas(30),
-        typeof lerParticipantes === 'function' ? lerParticipantes().catch(() => null) : Promise.resolve(null)
+        typeof lerParticipantes === 'function' ? lerParticipantes().catch(() => null) : Promise.resolve(null),
+        typeof lerInstalacoesIos === 'function' ? lerInstalacoesIos() : Promise.resolve(null)
       ]);
       const pDisp = $('[data-part="disp"] .num', alvo);
       const pContas = $('[data-part="contas"] .num', alvo);
       if (pDisp) pDisp.textContent = part ? numero(part.dispositivos_total) : '—';
+      const pIos = $('[data-part="ios"] .num', alvo);
+      if (pIos) pIos.textContent = ios ? numero(ios.total) : '—';
       if (pContas) pContas.textContent = part ? numero(part.contas) : '—';
       const desde7 = diasAtras(6);
       const l7 = l30.filter(l => String(l.dia).slice(0, 10) >= desde7);

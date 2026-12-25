@@ -52,6 +52,15 @@ async function lerParticipantes(forcar) {
   return d;
 }
 
+/** Contas que já entraram na app do iPhone. Sem resposta (SQL por correr, sem rede) devolve null e o resto continua. */
+let IOS_CACHE = null;
+async function lerInstalacoesIos() {
+  if (IOS_CACHE && Date.now() - IOS_CACHE.em < 60000) return IOS_CACHE.d;
+  const d = CFG.modo === 'local' || !CFG.token ? { total: 87, novos_hoje: 2, novos_7d: 9, novos_30d: 41 } : await rpcAdmin('bi_admin_instalacoes_ios').catch(() => null);
+  if (d) IOS_CACHE = { d, em: Date.now() };
+  return d;
+}
+
 /* ---------------------------- Gráficos pequenos ---------------------------- */
 function barrasHoras(vals, destaque) {
   const W = 640, H = 150, bw = W / 24, max = Math.max(1, ...vals);
@@ -121,8 +130,8 @@ const ecraAdeptosRankings = alvo => comAbas(alvo, 'a_rank', [
 let PART_DIAS = 30;
 async function abaGeral(alvo) {
   alvo.innerHTML = cartao('Visão geral', '<p class="suave">A carregar…</p>');
-  let d;
-  try { carregar(true); d = await lerParticipantes(); }
+  let d, ios;
+  try { carregar(true); [d, ios] = await Promise.all([lerParticipantes(), lerInstalacoesIos()]); }
   catch (e) { alvo.innerHTML = cartao('Visão geral', `<p class="erro">${esc(e.message)}</p><p class="suave">Se é a primeira vez, falta correr o ficheiro supabase-participantes.sql no Supabase.</p>`); return; }
   finally { carregar(false); }
   const diario = d.diario || [], hojeLinha = diario[diario.length - 1] || { aberturas: 0, dispositivos: 0 };
@@ -140,6 +149,11 @@ async function abaGeral(alvo) {
         <div class="etq">Instalações (dispositivos)</div>
         <div class="valor">${numero(d.dispositivos_total)}</div>
         <div class="sub"><b>+${numero(d.novos_hoje)}</b> hoje · <b>+${numero(d.novos_7d)}</b> em 7 dias · <b>+${numero(d.novos_30d)}</b> em 30 dias</div>
+      </div>
+      <div class="destaque-card">
+        <div class="etq">Instalações iOS</div>
+        <div class="valor">${ios ? numero(ios.total) : '—'}</div>
+        <div class="sub">${ios ? `<b>+${numero(ios.novos_hoje)}</b> hoje · <b>+${numero(ios.novos_7d)}</b> em 7 dias · <b>+${numero(ios.novos_30d)}</b> em 30 dias` : 'Sem informação'}</div>
       </div>
       <div class="destaque-card">
         <div class="etq">Utilizadores registados</div>
