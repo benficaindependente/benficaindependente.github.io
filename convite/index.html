@@ -74,7 +74,7 @@
       // iPhone, iPad e computador: a app do iPhone recebe o convite em /convite?token=…
       var el = function (id) { return document.getElementById(id); };
       var ios = /iPhone|iPod|iPad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      var link = 'https://benficaindependente.github.io/convite/' + (token ? '?token=' + encodeURIComponent(token) : '');
+      var link = 'https://benficaindependente.app/convite/' + (token ? '?token=' + encodeURIComponent(token) : '');
       el('btn-app').hidden = true;
       el('btn-copiar').hidden = !token;
       if (ios) {

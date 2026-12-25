@@ -10,8 +10,8 @@
    - benfica-independente-gestao (privado, opcional): o que não pode ser público —
      contactos e valores dos anunciantes e números da monetização.
 
-   Aprovações (ver APROVACOES): na fase de testes basta 1 administrador; em
-   produção são 2 diferentes. A app só mostra o que está
+   Aprovações (ver APROVACOES): basta 1 administrador, decisão definitiva do
+   João (25-12-2026). A app só mostra o que está
    "publicado"; uma alteração pendente a algo já publicado não muda a app.
    ========================================================================= */
 'use strict';
@@ -24,11 +24,11 @@ const REPO_PADRAO = 'benfica-independente-dados';
 const REPO_PRIVADO_PADRAO = 'benfica-independente-gestao';
 const RAMO_PADRAO = 'main';
 const PASTA = 'data/';
-/* FASE DE TESTES: basta 1 administrador para publicar (quem cria publica logo).
-   PRODUÇÃO: mudar para 2 (e, no Supabase, `bi_modo_teste()` para false — ver supabase-novidades.sql). */
+/* Basta 1 administrador para publicar (quem cria publica logo). Fica assim em definitivo.
+   No Supabase, `bi_modo_teste()` tem de continuar a true. */
 const APROVACOES = 1;
 const TESTE = APROVACOES < 2;
-const OUTRO_ADMIN = TESTE ? 'é <b>publicado logo</b> (fase de testes: basta um administrador)' : 'só aparece na app depois de <b>outro administrador</b> aprovar';
+const OUTRO_ADMIN = TESTE ? 'é <b>publicado logo</b> (basta um administrador)' : 'só aparece na app depois de <b>outro administrador</b> aprovar';
 const AVISO_ENVIADO = TESTE ? 'Publicado.' : 'Enviado. Falta a aprovação de outro administrador.';
 
 /** Ficheiros públicos (a app lê-os). */
@@ -1189,7 +1189,7 @@ function ecraConteudo(tipo) {
     alvo.innerHTML = cartao(T.nome,
       `<p class="suave">${T.descricao}</p>
        <p class="suave">Para ver ou mudar quando sai e quando termina: <button class="botao pequeno fantasma" data-ver-agendado>Agendado ›</button></p>
-       <p class="suave">${TESTE ? 'Fase de testes: o que crias, alteras ou apagas <b>chega logo à app</b>. Confirma bem antes de gravar.' : `Tudo o que crias, alteras ou apagas só chega à app depois de <b>${APROVACOES} administradores diferentes</b> aprovarem (quem cria já conta como uma aprovação).`}</p>
+       <p class="suave">${TESTE ? 'O que crias, alteras ou apagas <b>chega logo à app</b>. Confirma bem antes de gravar.' : `Tudo o que crias, alteras ou apagas só chega à app depois de <b>${APROVACOES} administradores diferentes</b> aprovarem (quem cria já conta como uma aprovação).`}</p>
        ${poucos}
        <div class="tabela-rolar"><table class="tabela">
         <tr><th></th><th>${esc(T.singular[0].toUpperCase() + T.singular.slice(1))}</th><th>Estado</th><th class="direita">Ações</th></tr>
@@ -2276,7 +2276,7 @@ const AJUDA = [];   // conversa desta sessão: { eu: true|false, texto }
 let AJUDA_OCUPADO = false;
 const AJUDA_SUGESTOES = [
   'Como publico um destaque para um evento?',
-  TESTE ? 'Como funciona a publicação na fase de testes?' : 'Como funcionam as duas aprovações?',
+  TESTE ? 'Quando é que o que publico chega à app?' : 'Como funcionam as duas aprovações?',
   'Como ponho um anúncio pago e vejo quanto rendeu?',
   'Escreve-me um aviso para um jantar de adeptos'
 ];
@@ -2483,7 +2483,7 @@ async function novaSondagem() {
              <p class="suave">Confirma nas imagens abaixo se está tudo bem.${CFG.modo === 'local' ? ' <b>Modo de teste:</b> nada vai ser enviado.' : ''}</p>`,
       sim: 'Sim, enviar'
     }),
-    nota: (CFG.modo === 'local' ? '<b>Modo de teste:</b> podes experimentar e pré-visualizar, mas a sondagem não é enviada. Para publicar a sério entra com a tua conta.<br><br>' : '') + (TESTE ? 'Fase de testes: a sondagem fica logo publicada.' : 'Só aparece na app depois de outro administrador aprovar.') + ' Enquanto está aberta fica no topo do Início, no lugar da foto do BI; quando termina, o resultado fica 48 horas por baixo do "Feito por benfiquistas" e depois vai para o "Histórico de sondagens" no menu ⋮. Cada telemóvel vota uma vez.',
+    nota: (CFG.modo === 'local' ? '<b>Modo de teste:</b> podes experimentar e pré-visualizar, mas a sondagem não é enviada. Para publicar a sério entra com a tua conta.<br><br>' : '') + (TESTE ? 'A sondagem fica logo publicada.' : 'Só aparece na app depois de outro administrador aprovar.') + ' Enquanto está aberta fica no topo do Início, no lugar da foto do BI; quando termina, o resultado fica 48 horas por baixo do "Feito por benfiquistas" e depois vai para o "Histórico de sondagens" no menu ⋮. Cada telemóvel vota uma vez.',
     validar: x => {
       const o = String(x.opcoes || '').split('\n').map(t => t.trim()).filter(Boolean);
       if (!x.pergunta || x.pergunta.trim().length < 3) return 'Escreve a pergunta.';
@@ -3816,7 +3816,6 @@ async function abrirApp() {
   $('#ecra-entrar').classList.add('escondido');
   $('#app').classList.remove('escondido');
   $('#barra-modo').textContent = CFG.modo === 'local' ? 'teste' : CFG.modo === 'email' ? 'email' : 'emergência';
-  $('#fase-testes').classList.toggle('escondido', !TESTE);
   $('#barra-modo').classList.toggle('local', CFG.modo === 'local');
   $('#quem').textContent = CFG.nome || CFG.login;
   ECRAS_ATIVO = 'direto';

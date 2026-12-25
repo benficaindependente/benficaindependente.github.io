@@ -399,7 +399,7 @@ const CSS_BANCA = `
 @media (max-width:1100px){.qb.palco .qb-abre .tx{display:none}.qb.palco .qb-abre{padding:0 12px}.qb.palco{grid-template-columns:minmax(0,1fr) 128px}}
 .qb-topo .botao{padding:.4em .7em;min-height:36px}
 /* No ecrã do quadro o campo manda: sai o que é repetido ou é só texto. */
-body:has(.qb) #fase-testes,body:has(.qb) #quadro-na-app{display:none}
+body:has(.qb) #quadro-na-app{display:none}
 body:has(.qb) .topo{padding-top:6px;padding-bottom:6px;min-height:0}
 body:has(.qb) .topo h2{font-size:1rem}
 /* As mensagens passam por cima, em baixo, sem empurrar o campo. */
