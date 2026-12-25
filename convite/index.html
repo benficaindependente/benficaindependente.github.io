@@ -30,6 +30,10 @@
       padding: 12px 18px; border-radius: 999px; font-weight: 700; font-size: 13px;
       background: rgba(255,255,255,0.06); border: 1px solid rgba(217,166,58,0.35); color: #F7F2EC;
     }
+    button.btn, button.btn-sec { font-family: inherit; cursor: pointer; }
+    button.btn { border: 0; }
+    .nota { margin: 14px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
@@ -39,6 +43,9 @@
     <p id="msg">A abrir a app Benfica Independente… Se ainda não a tens instalada, vais ser encaminhado para a Play Store e entras logo na liga após instalar.</p>
     <a id="btn-play" class="btn" href="https://play.google.com/store/apps/details?id=com.benficaindependente.app2">Abrir na Play Store</a>
     <a id="btn-app" class="btn-sec" href="benficaindependente://liga">Já tenho a app · Abrir agora</a>
+    <a id="btn-iphone" class="btn" href="https://ios.benficaindependente.app/" hidden>Abrir no iPhone</a>
+    <button id="btn-copiar" class="btn-sec" type="button" hidden>Já tenho a app instalada · Copiar convite</button>
+    <p id="nota" class="nota" role="status" hidden></p>
   </main>
   <script>
     (function () {
@@ -61,7 +68,34 @@
         setTimeout(function () {
           if (!document.hidden) window.location.replace(playUrl);
         }, 1200);
+        return;
       }
+
+      // iPhone, iPad e computador: a app do iPhone recebe o convite em /convite?token=…
+      var el = function (id) { return document.getElementById(id); };
+      var ios = /iPhone|iPod|iPad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      var link = 'https://benficaindependente.github.io/convite/' + (token ? '?token=' + encodeURIComponent(token) : '');
+      el('btn-app').hidden = true;
+      el('btn-copiar').hidden = !token;
+      if (ios) {
+        el('btn-play').hidden = true;
+        el('btn-iphone').hidden = false;
+        el('btn-iphone').href = 'https://ios.benficaindependente.app/' + (token ? 'convite?token=' + encodeURIComponent(token) : '');
+        el('msg').textContent = 'Abre a app no Safari. Mostramos-te como a instalar e como entrar na liga.';
+      } else {
+        el('msg').textContent = 'Abre este convite no teu telemóvel, Android ou iPhone, para entrares na liga.';
+        el('btn-copiar').textContent = 'Copiar convite para o iPhone';
+      }
+      el('btn-copiar').addEventListener('click', function () {
+        var diz = function (t) { el('nota').textContent = t; el('nota').hidden = false; };
+        var feito = function () {
+          diz(ios ? 'Convite copiado. Abre a app pelo ícone e cola-o em Adeptos, Ligas, Entrar com código.'
+                  : 'Convite copiado. Envia-o para o teu iPhone e abre-o lá.');
+        };
+        var falhou = function () { diz('Não deu para copiar. Copia este link: ' + link); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(feito, falhou);
+        else falhou();
+      });
     })();
   </script>
 </body>
