@@ -2176,7 +2176,7 @@ function ecraConversa(alvo, c) {
       $('[data-responder]', alvo).addEventListener('click', async () => {
         const texto = $('#resposta', alvo).value.trim();
         if (!texto) { aviso('Escreve a resposta primeiro.', true); return; }
-        try { carregar(true); await rpcAdmin('bi_admin_responder', { p_id: c.id, p_texto: texto }); enviarPush('chat', 'Resposta no chat', '', ''); c.estado = 'respondida'; aviso('Resposta enviada.'); ecraConversa(alvo, c); }
+        try { carregar(true); await rpcAdmin('bi_admin_responder', { p_id: c.id, p_texto: texto }); enviarPush('chat', 'Resposta no chat', '', ''); enviarPushIos('chat', c.id); c.estado = 'respondida'; aviso('Resposta enviada.'); ecraConversa(alvo, c); }
         catch (e) { aviso(e.message, true); } finally { carregar(false); }
       });
       const estado = async novo => {
@@ -2627,7 +2627,7 @@ function ecraVotacoes(alvo, modo) {
         `<p>A votação do Homem do jogo <b>${esc(b.dataset.titulo)}</b> fecha <b>já</b>. A app deixa de aceitar votos e passa a mostrar o pódio com o resultado. Não dá para a reabrir.</p>`,
         'Sim, terminar', 'Cancelar');
       if (!ok) return;
-      try { carregar(true); await rpcAdmin('bi_admin_hdj_fechar', { p_jogo: b.dataset.fecharHdj }); aviso('Votação terminada. A app mostra o resultado em menos de um minuto.'); }
+      try { carregar(true); await rpcAdmin('bi_admin_hdj_fechar', { p_jogo: b.dataset.fecharHdj }); enviarPush('pontos_jogos', 'Pontos do MVP', '', 'mvp_fechou'); aviso('Votação terminada. A app mostra o resultado em menos de um minuto.'); }
       catch (e) { aviso(e.message, true); } finally { carregar(false); }
       redesenhar();
     }));
