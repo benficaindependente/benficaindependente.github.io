@@ -617,12 +617,13 @@ function ecraSondagens(alvo) {
   ]);
 }
 
-/* ---------------------------- Estrutura: 4 áreas ---------------------------- */
+/* ---------------------------- Estrutura: 6 áreas ---------------------------- */
 const GRUPOS = [
   { chave: 'direto', nome: 'Direto', icone: 'live', ajuda: 'Tudo o que se usa durante o programa' },
   { chave: 'conteudos', nome: 'Conteúdos', icone: 'edit', ajuda: 'Notícias, destaques, fotos e anúncios' },
   { chave: 'agendado', nome: 'Agendado', icone: 'calendar', ajuda: 'Ver e gerir quando cada coisa sai e termina' },
-  { chave: 'adeptos', nome: 'Adeptos', icone: 'users', ajuda: 'Jogo dos Adeptos, Quiz, MVP, Prognósticos, Reclamações, Rankings e Participantes' },
+  { chave: 'adeptos', nome: 'Adeptos', icone: 'users', ajuda: 'Jogo dos Adeptos, Quiz, MVP, Prognósticos, Reclamações e Rankings' },
+  { chave: 'numeros', nome: 'Estatísticas', icone: 'chart', ajuda: 'Utilizadores, idades, locais, instalações, horas, programas e diretos' },
   { chave: 'gestao', nome: 'Gestão', icone: 'gear', ajuda: 'Definições, equipa e números' }
 ];
 
@@ -1534,7 +1535,8 @@ function ecraPainel(alvo) {
   }));
 
   let html = `<div class="grelha">
-    <div class="azulejo" data-part="disp"><div class="num">…</div><div class="rot">Instalações (dispositivos)</div></div>
+    <div class="azulejo" data-part="total"><div class="num">…</div><div class="rot">Total de instalações</div></div>
+    <div class="azulejo" data-part="disp"><div class="num">…</div><div class="rot">Instalações Android</div></div>
     <div class="azulejo" data-part="ios"><div class="num">…</div><div class="rot">Instalações iOS</div></div>
     <div class="azulejo" data-part="contas"><div class="num">…</div><div class="rot">Utilizadores registados</div></div>
     ${azulejo(pendMim, 'À espera da tua aprovação')}
@@ -1605,6 +1607,8 @@ function ecraPainel(alvo) {
       const pDisp = $('[data-part="disp"] .num', alvo);
       const pContas = $('[data-part="contas"] .num', alvo);
       if (pDisp) pDisp.textContent = part ? numero(part.dispositivos_total) : '—';
+      const pTot = $('[data-part="total"] .num', alvo), tot = totalInstalacoes(part, ios);
+      if (pTot) pTot.textContent = tot == null ? '—' : numero(tot);
       const pIos = $('[data-part="ios"] .num', alvo);
       if (pIos) pIos.textContent = ios ? numero(ios.total) : '—';
       if (pContas) pContas.textContent = part ? numero(part.contas) : '—';
@@ -2709,11 +2713,7 @@ function ligarVerHoras(alvo) {
 }
 
 function ecraEstatisticasApp(alvo) {
-  comAbas(alvo, 'uso', [
-    { id: 'geral', nome: 'Resumo e rankings', icone: 'chart', desenhar: usoGeral },
-    { id: 'programas', nome: 'Programas (total)', icone: 'star', desenhar: usoProgramasAcumulado },
-    { id: 'diretos', nome: 'Diretos', icone: 'live', desenhar: usoDiretos }
-  ]);
+  usoGeral(alvo);
 }
 
 function abrirMediaKit(part, progs, seps, abrir30) {
@@ -2899,8 +2899,21 @@ function usoProgramasAcumulado(alvo) {
     const progs = Object.values(progsMap).sort((a, b) => (b.imp + b.cli) - (a.imp + a.cli));
     const totProgImp = progs.reduce((n, x) => n + x.imp, 0);
     const totDirImp = diretos.reduce((n, x) => n + x.imp, 0);
+    // Últimos 30 dias, comparados com os 30 anteriores
+    const d30 = diasAtras(29), d60 = diasAtras(59), rec = {};
+    todas.filter(l => String(l.peca || '').startsWith('prog:') && String(l.dia).slice(0, 10) >= d60).forEach(l => {
+      const c = rec[l.peca.slice(5)] = rec[l.peca.slice(5)] || { n: 0, antes: 0 };
+      c[String(l.dia).slice(0, 10) >= d30 ? 'n' : 'antes'] += Number(l.impressoes || 0);
+    });
+    const rec30 = Object.entries(rec).map(([nome, v]) => ({ nome, ...v })).filter(x => x.n).sort((a, b) => b.n - a.n).slice(0, 15);
+    const comAntes = primeiroDia && primeiroDia <= d60;
 
     alvo.innerHTML =
+      cartao('Programas mais ouvidos nos últimos 30 dias', rec30.length ? barrasLista(rec30, rec30.reduce((n, x) => n + x.n, 0)) + (comAntes ? `
+        <div class="tabela-rolar" style="margin-top:14px"><table class="tabela tabela-numeros"><tr><th>Programa</th><th class="direita">30 dias</th><th class="direita">30 dias antes</th><th class="direita">Diferença</th></tr>
+        ${rec30.map(x => `<tr><td><b>${esc(x.nome)}</b></td><td class="direita">${numero(x.n)}</td><td class="direita">${numero(x.antes)}</td><td class="direita">${x.antes ? `${x.n >= x.antes ? '+' : ''}${Math.round(100 * (x.n - x.antes) / x.antes)} %` : 'Novo'}</td></tr>`).join('')}</table></div>` : '')
+        + '<p class="suave" style="margin:10px 0 0">Conta cada vez que alguém põe um episódio a tocar na app Android. Os vídeos abertos no separador Vídeos e o que se ouve no iPhone ainda não são contados.</p>'
+        : '<p class="suave">Ainda sem reproduções nos últimos 30 dias.</p>') +
       cartao('Contabilização totalizadora (sem nunca reiniciar)', `
         <p class="suave">Soma histórica completa guardada na base de dados${primeiroDia ? ` desde <b>${esc(dataDia(primeiroDia))}</b>` : ''}. As contagens totais nunca são apagadas nem reiniciadas.</p>
         <div class="grelha">
@@ -2936,64 +2949,65 @@ function usoDiretos(alvo) {
   }
   alvo.innerHTML = cartao('Diretos na app', '<p class="suave">A carregar…</p>');
   (async () => {
-    let todas, part;
+    let todas, part, mapa;
     try {
       carregar(true);
-      [todas, part] = await Promise.all([
+      [todas, part, mapa] = await Promise.all([
         lerTodasEstatisticas(DIRETOS_DIAS),
-        lerParticipantes().catch(() => null)
+        lerParticipantes().catch(() => null),
+        lerAcessosPeriodo(diasAtras(DIRETOS_DIAS - 1), diaISO(new Date())).catch(() => ({}))
       ]);
     } catch (e) { alvo.innerHTML = cartao('Diretos na app', `<p class="erro">${esc(e.message)}</p>`); return; }
     finally { carregar(false); }
 
     const abDia = {};
     ((part && part.diario) || []).forEach(x => { abDia[String(x.dia).slice(0, 10)] = Number(x.aberturas || 0); });
-    const efeitoDia = dia => {
-      const base = [];
-      for (let i = 1; i <= 7; i++) {
-        const t = new Date(dia + 'T12:00:00');
-        t.setDate(t.getDate() - i);
-        const v = abDia[diaISO(t)];
-        if (v != null) base.push(v);
-      }
-      if (base.length < 3 || abDia[dia] == null) return null;
-      const m = base.reduce((a, b) => a + b, 0) / base.length;
-      return m ? Math.round(100 * (abDia[dia] - m) / m) : null;
-    };
 
     const porDireto = {};
     todas.filter(l => String(l.peca || '').startsWith('direto:')).forEach(l => {
       const id = l.peca.slice(7);
       const dia = String(l.dia).slice(0, 10);
-      const cur = porDireto[id] = porDireto[id] || { id, imp: 0, alc: 0, cli: 0, primeiroDia: dia };
+      const cur = porDireto[id] = porDireto[id] || { id, imp: 0, alc: 0, cli: 0, dia, melhor: 0 };
       cur.imp += Number(l.impressoes || 0);
       cur.alc += Number(l.alcance || 0);
       cur.cli += Number(l.cliques || 0);
-      if (dia && (!cur.primeiroDia || dia < cur.primeiroDia)) cur.primeiroDia = dia;
+      // O direto aparece na app desde que é marcado: o dia em que aconteceu é o que teve mais gente.
+      if (Number(l.alcance || l.impressoes || 0) >= cur.melhor) { cur.melhor = Number(l.alcance || l.impressoes || 0); cur.dia = dia; }
     });
     const diretos = Object.values(porDireto).sort((a, b) => b.imp - a.imp);
     const titulos = await resolverTitulosVideos(diretos.map(d => d.id));
     const totalImp = diretos.reduce((n, x) => n + x.imp, 0);
     const mediaAlc = diretos.length ? Math.round(diretos.reduce((n, x) => n + x.alc, 0) / diretos.length) : 0;
 
-    alvo.innerHTML = cartao('Ranking dos diretos com mais aberturas na app', `
+    const ef = efeitoDosDiretos(mapa || {}, new Set(diretos.map(d => d.dia)), diaISO(new Date()));
+    const sinal = n => `${n > 0 ? '+' : ''}${numero(n)}`;
+    alvo.innerHTML = cartao('Os diretos trazem mais gente à app?', ef.n ? `
+      <div class="grelha" style="margin-bottom:14px">
+        ${azulejo(numero(Math.round(ef.totalCom)), 'Aberturas num dia com direto (média)')}
+        ${azulejo(numero(Math.round(ef.totalSem)), 'Aberturas num dia igual sem direto')}
+        ${azulejo(ef.totalSem ? sinal(Math.round(100 * (ef.totalCom - ef.totalSem) / ef.totalSem)) + ' %' : '—', 'Diferença')}
+        ${azulejo(intervaloHora(ef.hora), 'Hora que mais sobe')}
+      </div>${linhasHoras(ef.com, ef.base)}
+      <p class="suave" style="margin:10px 0 0">Compara ${numero(ef.n)} ${ef.n === 1 ? 'dia' : 'dias'} de direto com os mesmos dias da semana sem direto. Muitos diretos são em dia de jogo, e o jogo também traz gente: a diferença não vem só do direto. Só conta a app Android.</p>`
+      : '<p class="suave">Ainda não há dias suficientes, com e sem direto, para comparar.</p>') +
+      cartao('Diretos com mais gente na app', `
       <div style="margin-bottom:12px">${[30, 90, 180].map(d => `<button class="botao pequeno ${d === DIRETOS_DIAS ? 'principal' : ''}" data-dir-dias="${d}">${d} dias</button>`).join(' ')}</div>
       <div class="grelha" style="margin-bottom:14px">
         ${azulejo(numero(diretos.length), 'Diretos medidos')}
-        ${azulejo(numero(totalImp), 'Aberturas totais em diretos')}
+        ${azulejo(numero(totalImp), 'Vezes que os diretos foram vistos no Início')}
         ${azulejo(numero(mediaAlc), 'Média de pessoas / direto')}
       </div>
       ${diretos.length ? `<div class="tabela-rolar"><table class="tabela tabela-numeros">
-        <tr><th>#</th><th>Direto</th><th>Data</th><th class="direita">Aberturas do direto</th><th class="direita">Pessoas</th><th class="direita">Aberturas na app (dia)</th><th class="direita">Impacto no dia</th><th></th></tr>
+        <tr><th>#</th><th>Direto</th><th>Data</th><th class="direita">Visto no Início</th><th class="direita">Pessoas</th><th class="direita">Aberturas da app (dia)</th><th class="direita">Face a um dia igual</th><th>Hora que mais subiu</th><th></th></tr>
         ${diretos.map((x, i) => {
-          const ef = x.primeiroDia ? efeitoDia(x.primeiroDia) : null;
-          const chip = ef == null ? '<span class="pilula">—</span>' : `<span class="pilula ${ef >= 15 ? 'ok' : ef <= -15 ? 'mau' : ''}">${ef > 0 ? '+' : ''}${ef} %</span>`;
+          const e = ef.porDia[x.dia], v = e ? e.pct : null;
+          const chip = v == null ? '<span class="pilula">—</span>' : `<span class="pilula ${v >= 15 ? 'ok' : v <= -15 ? 'mau' : ''}">${sinal(v)} %</span>`;
           const nome = titulos[x.id] || x.id;
-          return `<tr><td><b>${i + 1}</b></td><td><b>${esc(nome)}</b>${nome !== x.id ? `<div class="mini">${esc(x.id)}</div>` : ''}</td><td>${x.primeiroDia ? esc(dataDia(x.primeiroDia)) : '—'}</td>
+          return `<tr><td><b>${i + 1}</b></td><td><b>${esc(nome)}</b>${nome !== x.id ? `<div class="mini">${esc(x.id)}</div>` : ''}</td><td>${x.dia ? esc(dataDia(x.dia)) : '—'}</td>
             <td class="direita"><b>${numero(x.imp)}</b></td><td class="direita">${numero(x.alc)}</td>
-            <td class="direita">${x.primeiroDia && abDia[x.primeiroDia] != null ? numero(abDia[x.primeiroDia]) : '—'}</td>
-            <td class="direita">${chip}</td>
-            <td class="direita">${x.primeiroDia ? `<button type="button" class="botao pequeno fantasma" data-uso-dia="${esc(x.primeiroDia)}">Ver horas</button>` : ''}</td></tr>`;
+            <td class="direita">${abDia[x.dia] != null ? numero(abDia[x.dia]) : '—'}</td>
+            <td class="direita">${chip}</td><td>${e && e.hora != null ? `${intervaloHora(e.hora)} <span class="mini">(+${numero(e.mais)})</span>` : '—'}</td>
+            <td class="direita">${x.dia ? `<button type="button" class="botao pequeno fantasma" data-uso-dia="${esc(x.dia)}">Ver horas</button>` : ''}</td></tr>`;
         }).join('')}
       </table></div>` : '<p class="suave">Ainda não há diretos registados neste período (a medição começa com a versão nova da app).</p>'}
       <p class="suave" style="margin-top:12px">Clica em <b>Ver horas</b> para abrir o Calendário desse dia e comparar o pico na hora exata do direto (e ver também quantos votos tiveram as sondagens desse programa).</p>`);
@@ -3506,11 +3520,14 @@ ECRAS = [
   { chave: 'quiz', nome: 'Quiz', grupo: 'adeptos', desenhar: ecraQuiz },
   { chave: 'mvp', nome: 'MVP', grupo: 'adeptos', desenhar: a => ecraVotacoes(a, 'mvp') },
   { chave: 'a_rankings', nome: 'Rankings', grupo: 'adeptos', desenhar: ecraAdeptosRankings },
-  { chave: 'a_resumo', nome: 'Participantes', grupo: 'adeptos', desenhar: ecraAdeptosResumo },
   { chave: 'prognosticos', nome: 'Prognósticos (V71)', grupo: 'adeptos', desenhar: ecraPrognosticos },
-  { chave: 'a_quando', nome: 'Acessos', grupo: 'adeptos', desenhar: ecraAdeptosQuando },
-  { chave: 'a_quem', nome: 'Origem e idades', grupo: 'adeptos', desenhar: ecraAdeptosQuem },
-  { chave: 'estatisticas', nome: 'Uso da app', grupo: 'adeptos', desenhar: ecraEstatisticasApp },
+  // 📊 Estatísticas
+  { chave: 'a_quem', nome: 'Utilizadores', grupo: 'numeros', desenhar: ecraAdeptosQuem },
+  { chave: 'a_resumo', nome: 'Instalações', grupo: 'numeros', desenhar: ecraAdeptosResumo },
+  { chave: 'a_quando', nome: 'Horas e dias', grupo: 'numeros', desenhar: ecraAdeptosQuando },
+  { chave: 'e_programas', nome: 'Programas', grupo: 'numeros', desenhar: usoProgramasAcumulado },
+  { chave: 'e_diretos', nome: 'Diretos', grupo: 'numeros', desenhar: usoDiretos },
+  { chave: 'estatisticas', nome: 'Uso da app', grupo: 'numeros', desenhar: ecraEstatisticasApp },
   // ⚙ Gestão
   { chave: 'painel', nome: 'Aprovações e alertas', grupo: 'gestao', desenhar: ecraPainel },
   { chave: 'monetizacao', nome: 'Monetização', grupo: 'gestao', desenhar: ecraMonetizacao },

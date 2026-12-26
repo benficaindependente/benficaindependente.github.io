@@ -101,23 +101,26 @@ function mapaCalor(dh) {
 const intervaloHora = h => `${String(h).padStart(2, '0')}h–${String((h + 1) % 24).padStart(2, '0')}h`;
 
 /* ---------------------------- Página: Participantes ---------------------------- */
-/* A área "Participantes" tem 4 páginas (mais o "Uso da app"), cada uma com 2 ou 3 abas por dentro:
-     Resumo            → números e evolução
-     Acessos           → calendário (dia e hora), horas de maior movimento e impacto das publicações
-     Origem e idades   → de onde vêm, idades e aniversários
-     Rankings          → prognósticos da época, quem mais participa e rankings à medida */
+/* A área "Estatísticas" tem 6 páginas, várias com abas por dentro:
+     Utilizadores      → retrato geral, idades e aniversários, de onde vêm
+     Instalações       → números, evolução e quem continua a usar
+     Horas e dias      → horas de maior movimento, calendário e impacto das publicações
+     Programas, Diretos e Uso da app → em app.js
+   Os Rankings ficam na área "Adeptos". */
 const ecraAdeptosResumo = alvo => comAbas(alvo, 'a_resumo', [
   { id: 'numeros', nome: 'Números', icone: 'users', desenhar: abaGeral },
-  { id: 'evolucao', nome: 'Evolução', icone: 'chart', desenhar: abaEvolucao }
+  { id: 'evolucao', nome: 'Evolução', icone: 'chart', desenhar: abaEvolucao },
+  { id: 'fica', nome: 'Quem fica', icone: 'users', desenhar: abaFidelidade }
 ]);
 const ecraAdeptosQuando = alvo => comAbas(alvo, 'a_quando', [
-  { id: 'calendario', nome: 'Calendário (dia e hora)', icone: 'calendar', desenhar: abaCalendario },
   { id: 'horas', nome: 'Horas de maior movimento', icone: 'live', desenhar: abaHoras },
+  { id: 'calendario', nome: 'Calendário (dia e hora)', icone: 'calendar', desenhar: abaCalendario },
   { id: 'impacto', nome: 'Impacto das publicações', icone: 'chart', desenhar: abaImpacto }
 ]);
 const ecraAdeptosQuem = alvo => comAbas(alvo, 'a_quem', [
-  { id: 'origem', nome: 'De onde nos veem', icone: 'contact', desenhar: abaOrigem },
-  { id: 'idades', nome: 'Idades, aniversários e sócios', icone: 'users', desenhar: abaIdades }
+  { id: 'perfil', nome: 'Resumo', icone: 'chart', desenhar: abaPerfil },
+  { id: 'idades', nome: 'Idades, aniversários e sócios', icone: 'users', desenhar: abaIdades },
+  { id: 'origem', nome: 'De onde nos veem', icone: 'contact', desenhar: abaOrigem }
 ]);
 const ecraAdeptosRankings = alvo => comAbas(alvo, 'a_rank', [
   { id: 'prognosticos', nome: 'Prognósticos da época', icone: 'star', desenhar: ecraRankingAdmin },
@@ -130,8 +133,8 @@ const ecraAdeptosRankings = alvo => comAbas(alvo, 'a_rank', [
 let PART_DIAS = 30;
 async function abaGeral(alvo) {
   alvo.innerHTML = cartao('Visão geral', '<p class="suave">A carregar…</p>');
-  let d, ios;
-  try { carregar(true); [d, ios] = await Promise.all([lerParticipantes(), lerInstalacoesIos()]); }
+  let d, ios, perfil;
+  try { carregar(true); [d, ios, perfil] = await Promise.all([lerParticipantes(), lerInstalacoesIos(), lerPerfil()]); }
   catch (e) { alvo.innerHTML = cartao('Visão geral', `<p class="erro">${esc(e.message)}</p><p class="suave">Se é a primeira vez, falta correr o ficheiro supabase-participantes.sql no Supabase.</p>`); return; }
   finally { carregar(false); }
   const diario = d.diario || [], hojeLinha = diario[diario.length - 1] || { aberturas: 0, dispositivos: 0 };
@@ -139,6 +142,7 @@ async function abaGeral(alvo) {
   const vers = d.versoes || [], totV = vers.reduce((n, x) => n + Number(x.n), 0);
   const sem = (d.dia_hora || []).reduce((a, x) => { a[x.dow >= 6 ? 1 : 0] += Number(x.n); return a; }, [0, 0]);
   const medUteis = Math.round(sem[0] / 5), medFds = Math.round(sem[1] / 2);
+  const total = totalInstalacoes(d, ios);
   const diffFds = medUteis ? Math.round(100 * (medFds - medUteis) / medUteis) : 0;
   const abrPorDisp = hojeLinha.dispositivos ? (hojeLinha.aberturas / hojeLinha.dispositivos).toLocaleString('pt-PT', { maximumFractionDigits: 1 }) : '—';
   const totFusos = (d.fusos || []).reduce((n, f) => n + Number(f.total), 0);
@@ -146,7 +150,12 @@ async function abaGeral(alvo) {
   alvo.innerHTML = (d.exemplo ? '<p class="aviso mau" style="margin:0 0 14px">Modo de teste: os números são de exemplo.</p>' : '') +
     `<div class="destaque-totais">
       <div class="destaque-card">
-        <div class="etq">Instalações (dispositivos)</div>
+        <div class="etq">Total de instalações</div>
+        <div class="valor">${total == null ? '—' : numero(total)}</div>
+        <div class="sub">${ios ? `Android <b>${numero(d.dispositivos_total)}</b> + iPhone <b>${numero(ios.total)}</b>` : 'Falta o número do iPhone'}</div>
+      </div>
+      <div class="destaque-card">
+        <div class="etq">Instalações Android</div>
         <div class="valor">${numero(d.dispositivos_total)}</div>
         <div class="sub"><b>+${numero(d.novos_hoje)}</b> hoje · <b>+${numero(d.novos_7d)}</b> em 7 dias · <b>+${numero(d.novos_30d)}</b> em 30 dias</div>
       </div>
@@ -158,26 +167,26 @@ async function abaGeral(alvo) {
       <div class="destaque-card">
         <div class="etq">Utilizadores registados</div>
         <div class="valor">${numero(d.contas)}</div>
-        <div class="sub"><b>${pct(d.contas, d.dispositivos_total)}</b> das instalações · <b>${numero(d.contas_com_participacao)}</b> com participação</div>
+        <div class="sub"><b>${pct(d.contas, total)}</b> das instalações · <b>${numero(d.contas_com_participacao)}</b> com participação</div>
       </div>
     </div>` +
-    cartao('Quantos somos', `<p class="suave">Contamos cada instalação da app pelo número aleatório que ela cria (não identifica a pessoa). Não dá para saber quem desinstalou: por isso falamos dos dispositivos que <b>já abriram</b> a app e dos que a abriram <b>recentemente</b>.</p>
+    cartao('Quantos somos', `<p class="suave">No Android, contamos cada instalação da app pelo número aleatório que ela cria (não identifica a pessoa). Não dá para saber quem desinstalou: por isso falamos dos dispositivos que <b>já abriram</b> a app e dos que a abriram <b>recentemente</b>. No iPhone contamos as pessoas que entraram com a conta.</p>
       <div class="grelha">
-        ${azulejo(numero(d.dispositivos_total), 'Dispositivos que já abriram a app')}
-        ${azulejo(numero(d.ativos_30d), 'Ativos nos últimos 30 dias')}
-        ${azulejo(numero(d.ativos_7d), 'Ativos nos últimos 7 dias')}
-        ${azulejo(numero(d.novos_hoje), 'Novos hoje')}
-        ${azulejo(numero(d.novos_7d), 'Novos em 7 dias')}
-        ${azulejo(numero(d.novos_30d), 'Novos em 30 dias')}
+        ${azulejo(numero(d.dispositivos_total), 'Android: já abriram a app')}
+        ${azulejo(numero(d.ativos_30d), 'Android: ativos em 30 dias')}
+        ${azulejo(numero(d.ativos_7d), 'Android: ativos em 7 dias')}
+        ${azulejo(numero(d.novos_hoje), 'Android: novos hoje')}
+        ${azulejo(numero(d.novos_7d), 'Android: novos em 7 dias')}
+        ${azulejo(numero(d.novos_30d), 'Android: novos em 30 dias')}
         ${azulejo(numero(d.contas), 'Utilizadores registados')}
         ${azulejo(numero(d.contas_com_participacao), 'Com participação associada')}
-        ${azulejo(pct(d.contas, d.ativos_30d), 'Contas / dispositivos ativos (30 dias)')}
+        ${azulejo(perfil ? pct(perfil.ativas_30d, Number(d.ativos_30d) + Number(perfil.ios_ativas_30d)) : '—', 'Dos ativos em 30 dias, têm conta')}
       </div>`) +
     cartao('Indicadores derivados', `<p class="suave">Cruzamentos automáticos a partir dos dados já recolhidos.</p>
       <div class="grelha">
         ${azulejo(pct(d.ativos_30d, d.dispositivos_total), 'Retenção (ativos 30d / total)')}
         ${azulejo(pct(d.ativos_7d, d.ativos_30d), 'Recorrência semanal (7d / 30d)')}
-        ${azulejo(pct(d.contas, d.dispositivos_total), 'Conversão em conta (total)')}
+        ${azulejo(pct(d.contas, total), 'Conversão em conta (total)')}
         ${azulejo(abrPorDisp, 'Aberturas / dispositivo hoje')}
         ${azulejo((diffFds >= 0 ? '+' : '') + diffFds + ' %', 'Fim de semana vs. dia útil (90d)')}
         ${azulejo(totFusos ? pct(totFusos - totPt, totFusos) : '—', 'Diáspora (fora de Portugal)')}
@@ -303,6 +312,127 @@ async function abaImpacto(alvo) {
   $$('[data-impacto]', alvo).forEach(b => b.addEventListener('click', () => { IMPACTO_DIAS = Number(b.dataset.impacto); abaImpacto(alvo); }));
 }
 
+/* ---------------------------- Utilizadores: retrato geral de quem tem conta ---------------------------- */
+const PERFIL_EXEMPLO = {
+  instal: { total: 1840, uma_vez: 240, media: 31.4, ultima: [['Nos últimos 7 dias', 910], ['Há 7 a 29 dias', 410], ['Há 30 a 89 dias', 330], ['Há 90 dias ou mais', 190]].map(([nome, n]) => ({ nome, n })),
+    frequencia: [['1 a 3 dias', 380], ['4 a 10 dias', 420], ['11 a 20 dias', 310], ['21 a 30 dias', 210]].map(([nome, n]) => ({ nome, n })),
+    meses: [0, 0, 0, 0, 0, 0, 0, 0, 0, 420, 760, 660].map((n, i) => { const m = new Date(); m.setDate(1); m.setMonth(m.getMonth() - 11 + i); return { mes: diaISOmes(m), android: n, ficaram: Math.round(n * .7), ios: i === 11 ? 87 : 0 }; }) },
+  contas: 118, com_data: 96, com_local: 81, com_pais: 109, socios: 44, ativas_7d: 61, ativas_30d: 88, novas_7d: 6, novas_30d: 21, ios: 27, ios_ativas_30d: 25,
+  frequencia: [['Não abriram', 30], ['1 a 3 dias', 24], ['4 a 10 dias', 28], ['11 a 20 dias', 21], ['21 a 30 dias', 15]].map(([nome, n]) => ({ nome, n })),
+  meses: [2, 4, 3, 6, 5, 8, 9, 12, 11, 16, 21, 21].map((n, i) => { const m = new Date(); m.setDate(1); m.setMonth(m.getMonth() - 11 + i); return { mes: diaISOmes(m), n }; }),
+  paises: [{ pais: 'Portugal', n: 71, ativas: 55, socios: 33, idade: 42.1 }, { pais: 'Suíça', n: 19, ativas: 15, socios: 6, idade: 39.5 }, { pais: 'França', n: 13, ativas: 9, socios: 4, idade: 44 }, { pais: 'Não indicado', n: 9, ativas: 4, socios: 0, idade: null }, { pais: 'Reino Unido', n: 6, ativas: 5, socios: 1, idade: 33.2 }],
+  locais: [{ localidade: 'Leiria', pais: 'Portugal', n: 12, ativas: 10, idade: 40.2 }, { localidade: 'Lisboa', pais: 'Portugal', n: 11, ativas: 9, idade: 38 }, { localidade: 'Genebra', pais: 'Suíça', n: 9, ativas: 7, idade: null }],
+  idade_pais: [['18 a 24', 'Portugal', 7], ['18 a 24', 'Suíça', 4], ['35 a 44', 'Portugal', 19], ['35 a 44', 'França', 8], ['65 ou mais', 'Portugal', 4], ['Sem data', 'Portugal', 12]].map(([faixa, pais, n]) => ({ faixa, pais, n })),
+  idades_perfil: [['Menos de 18', 4, 3, 1, 2], ['18 a 24', 11, 9, 3, 5], ['25 a 34', 22, 18, 9, 7], ['35 a 44', 27, 22, 12, 6], ['45 a 54', 19, 15, 10, 4], ['55 a 64', 9, 7, 5, 2], ['65 ou mais', 4, 3, 3, 0], ['Sem data', 22, 11, 1, 1]].map(([faixa, n, ativas, socios, ios]) => ({ faixa, n, ativas, socios, ios })),
+  atividades: [['Fizeram previsões no Jogo dos Adeptos', 64], ['Responderam ao quiz', 71], ['Votaram no MVP', 58], ['Votaram em sondagens', 49], ['Estão numa liga privada', 22], ['Marcaram jogos a que foram', 31], ['Marcaram Casas do Benfica', 17]].map(([nome, n]) => ({ nome, n }))
+};
+function diaISOmes(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+let PERFIL_CACHE = null;
+/** Totais de quem tem conta. Sem resposta (SQL por correr) devolve null e o resto da página continua. */
+async function lerPerfil() {
+  if (PERFIL_CACHE && Date.now() - PERFIL_CACHE.em < 60000) return PERFIL_CACHE.d;
+  const d = CFG.modo === 'local' || !CFG.token ? PERFIL_EXEMPLO : await rpcAdmin('bi_admin_perfil').catch(() => null);
+  if (d) PERFIL_CACHE = { d, em: Date.now() };
+  return d;
+}
+/** Android (telemóveis) + iPhone (contas). Sem um dos números, não inventa um total. */
+const totalInstalacoes = (part, ios) => (part && ios ? Number(part.dispositivos_total) + Number(ios.total) : null);
+
+/** Barras deitadas: nome, barra, número e percentagem. */
+function barrasLista(linhas, total) {
+  const max = Math.max(1, ...linhas.map(l => Number(l.n)));
+  return `<div style="display:flex;flex-direction:column;gap:9px">${linhas.map(l => `<div style="display:grid;grid-template-columns:minmax(90px,34%) 1fr 92px;align-items:center;gap:10px;font-size:13px">
+    <span><b>${esc(l.nome)}</b></span><div class="objetivo-barra" style="margin:0"><i style="width:${Number(l.n) ? Math.max(2, Math.round(100 * l.n / max)) : 0}%"></i></div>
+    <span class="direita"><b>${numero(l.n)}</b> <span class="mini">${total ? Math.round(100 * l.n / total) + ' %' : ''}</span></span></div>`).join('')}</div>`;
+}
+
+const semSqlPerfil = '<p class="suave">Estes dados aparecem depois de correres o ficheiro <b>supabase-estatisticas-utilizadores.sql</b> no Supabase (uma vez).</p>';
+async function abaPerfil(alvo) {
+  alvo.innerHTML = cartao('Utilizadores', '<p class="suave">A carregar…</p>');
+  let d;
+  try { carregar(true); d = await lerPerfil(); } finally { carregar(false); }
+  if (!d) { alvo.innerHTML = cartao('Utilizadores', semSqlPerfil); return; }
+  const n1 = v => (v == null ? '—' : String(v).replace('.', ','));
+  const mes = m => new Date(m + '-15T12:00:00').toLocaleDateString('pt-PT', { month: 'short', year: '2-digit' });
+  const paises = (d.paises || []), topo = paises.filter(p => p.pais !== 'Não indicado').slice(0, 5).map(p => p.pais);
+  const faixas = (d.idades_perfil || []), cruz = {};
+  (d.idade_pais || []).forEach(x => { const k = topo.find(t => semAcento(t) === semAcento(x.pais)) || 'Outros'; const c = cruz[x.faixa] = cruz[x.faixa] || {}; c[k] = (c[k] || 0) + Number(x.n); });
+  const colunas = topo.concat('Outros'), meses = d.meses || [];
+  alvo.innerHTML = (CFG.modo === 'local' ? '<p class="aviso mau" style="margin:0 0 14px">Modo de teste: os números são de exemplo.</p>' : '') +
+    cartao('Quem tem conta', `<div class="grelha">
+        ${azulejo(numero(d.contas), 'Utilizadores registados')}
+        ${azulejo(numero(d.ativas_30d), 'Abriram a app nos últimos 30 dias')}
+        ${azulejo(numero(d.ativas_7d), 'Abriram a app nos últimos 7 dias')}
+        ${azulejo(numero(d.novas_30d), 'Contas novas em 30 dias')}
+        ${azulejo(numero(d.novas_7d), 'Contas novas em 7 dias')}
+        ${azulejo(numero(d.ios), 'Usam a app no iPhone')}
+        ${azulejo(numero(d.socios), 'Indicaram ser sócios')}
+      </div>
+      <p class="suave" style="margin-top:8px">"Abriram a app" só conta quem deixou associar a participação à conta.</p>`) +
+    cartao('Idades', barrasLista(faixas.map(f => ({ nome: f.faixa, n: f.n })), d.contas)) +
+    cartao('Países', barrasLista(paises.slice(0, 12).map(p => ({ nome: p.pais, n: p.n })), d.contas)) +
+    cartao('Contas novas por mês', meses.length ? barrasSvg(meses.map(m => Number(m.n)), meses.map(m => mes(m.mes)), '#2fbf71') +
+      `<div class="tabela-rolar" style="margin-top:10px"><table class="tabela tabela-numeros"><tr>${meses.map(m => `<th class="direita">${esc(mes(m.mes))}</th>`).join('')}</tr><tr>${meses.map(m => `<td class="direita"><b>${numero(m.n)}</b></td>`).join('')}</tr></table></div>` : '<p class="suave">Sem dados.</p>') +
+    cartao('O que fazem na app', `<p class="suave" style="margin-top:0">Quantas pessoas com conta já fizeram cada coisa, pelo menos uma vez.</p>${barrasLista((d.atividades || []).slice().sort((a, b) => b.n - a.n), d.contas)}`) +
+    cartao('Quantos dias abriram a app (últimos 30)', barrasLista(d.frequencia || [], d.contas)) +
+    cartao('Idade e país', `<div class="tabela-rolar"><table class="tabela tabela-numeros"><tr><th>Idade</th>${colunas.map(c => `<th class="direita">${esc(c)}</th>`).join('')}</tr>
+      ${faixas.map(f => `<tr><td><b>${esc(f.faixa)}</b></td>${colunas.map(c => `<td class="direita">${numero((cruz[f.faixa] || {})[c])}</td>`).join('')}</tr>`).join('')}</table></div>`) +
+    cartao('Idade em detalhe', `<div class="tabela-rolar"><table class="tabela tabela-numeros"><tr><th>Idade</th><th class="direita">Contas</th><th class="direita">Ativas (30 dias)</th><th class="direita">Sócios</th><th class="direita">No iPhone</th></tr>
+      ${faixas.map(f => `<tr><td><b>${esc(f.faixa)}</b></td><td class="direita">${numero(f.n)}</td><td class="direita">${numero(f.ativas)}</td><td class="direita">${numero(f.socios)}</td><td class="direita">${numero(f.ios)}</td></tr>`).join('')}</table></div>`) +
+    cartao('Países em detalhe', `<div class="tabela-rolar"><table class="tabela tabela-numeros"><tr><th>País</th><th class="direita">Contas</th><th class="direita">Ativas (30 dias)</th><th class="direita">Sócios</th><th class="direita">Idade média</th></tr>
+      ${paises.map(p => `<tr><td><b>${esc(p.pais)}</b></td><td class="direita">${numero(p.n)}</td><td class="direita">${numero(p.ativas)}</td><td class="direita">${numero(p.socios)}</td><td class="direita">${n1(p.idade)}</td></tr>`).join('')}</table></div>`) +
+    cartao('Localidades', (d.locais || []).length ? `<div class="tabela-rolar"><table class="tabela tabela-numeros"><tr><th>#</th><th>Localidade</th><th>País</th><th class="direita">Contas</th><th class="direita">Ativas (30 dias)</th><th class="direita">Idade média</th></tr>
+      ${d.locais.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(l.localidade)}</b></td><td>${esc(l.pais)}</td><td class="direita">${numero(l.n)}</td><td class="direita">${numero(l.ativas)}</td><td class="direita">${n1(l.idade)}</td></tr>`).join('')}</table></div>` : '<p class="suave">Ainda ninguém indicou a localidade.</p>') +
+    cartao('O que as pessoas preencheram', barrasLista([{ nome: 'País', n: d.com_pais }, { nome: 'Data de nascimento', n: d.com_data }, { nome: 'Localidade', n: d.com_local }, { nome: 'Ano de sócio', n: d.socios }], d.contas) +
+      '<p class="suave" style="margin:10px 0 0">São campos opcionais: as idades e os locais só contam quem os preencheu.</p>');
+}
+
+async function abaFidelidade(alvo) {
+  alvo.innerHTML = cartao('Quem fica', '<p class="suave">A carregar…</p>');
+  let p;
+  try { carregar(true); p = await lerPerfil(); } finally { carregar(false); }
+  const d = p && p.instal;
+  if (!d) { alvo.innerHTML = cartao('Quem fica', semSqlPerfil); return; }
+  const mes = m => new Date(m + '-15T12:00:00').toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' });
+  const ativos = (d.frequencia || []).reduce((n, x) => n + Number(x.n), 0), meses = (d.meses || []).filter(m => m.android || m.ios).reverse();
+  alvo.innerHTML = (CFG.modo === 'local' ? '<p class="aviso mau" style="margin:0 0 14px">Modo de teste: os números são de exemplo.</p>' : '') +
+    cartao('Quem instala continua a usar?', `<div class="grelha">
+        ${azulejo(pct(d.ultima[0].n, d.total), 'Abriram a app esta semana')}
+        ${azulejo(pct(d.uma_vez, d.total), 'Só abriram a app uma vez')}
+        ${azulejo(d.media == null ? '—' : String(d.media).replace('.', ','), 'Aberturas por instalação (média)')}
+      </div><p class="suave" style="margin-top:8px">Este quadro é só do Android. No iPhone sabemos apenas quem entrou com a conta.</p>`) +
+    cartao('Última vez que abriram a app (Android)', barrasLista(d.ultima, d.total) + '<p class="suave" style="margin:10px 0 0">Quem está há muito tempo sem abrir pode já ter desinstalado.</p>') +
+    cartao('Quantos dias usaram a app nos últimos 30 (Android)', barrasLista(d.frequencia, ativos)) +
+    cartao('Instalações novas por mês', meses.length ? `<div class="tabela-rolar"><table class="tabela tabela-numeros"><tr><th>Mês</th><th class="direita">Android</th><th class="direita">iPhone</th><th class="direita">Total</th><th class="direita">Android: ainda usam</th></tr>
+      ${meses.map(m => `<tr><td><b>${esc(mes(m.mes))}</b></td><td class="direita">${numero(m.android)}</td><td class="direita">${numero(m.ios)}</td><td class="direita"><b>${numero(m.android + m.ios)}</b></td><td class="direita">${pct(m.ficaram, m.android)}</td></tr>`).join('')}</table></div>
+      <p class="suave" style="margin:10px 0 0">"Ainda usam" são os que abriram a app nos últimos 30 dias. O primeiro mês de cada coluna inclui quem já tinha a app quando a contagem começou.</p>` : '<p class="suave">Sem dados.</p>');
+}
+
+/** Duas linhas por hora do dia: dias com direto e dias iguais sem direto. */
+function linhasHoras(a, b) {
+  const W = 640, H = 170, max = Math.max(1, ...a, ...b), x = h => 8 + h * (W - 16) / 23, y = v => H - 8 - v / max * (H - 28);
+  const pts = v => v.map((n, h) => `${x(h).toFixed(1)},${y(n).toFixed(1)}`).join(' ');
+  return `<div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px;margin-bottom:8px"><span><b style="color:#ff3b4f">━</b> Dias com direto</span><span><b style="color:#9aa4b2">┅</b> Dias sem direto</span></div>
+    <svg viewBox="0 0 ${W} ${H + 18}" style="width:100%;height:auto;display:block">
+    <polyline points="${pts(b)}" fill="none" stroke="#9aa4b2" stroke-width="2.2" stroke-dasharray="6 5" stroke-linejoin="round"/>
+    <polyline points="${pts(a)}" fill="none" stroke="#ff3b4f" stroke-width="2.6" stroke-linejoin="round"/>
+    ${a.map((v, h) => `<rect x="${(x(h) - 13).toFixed(1)}" y="0" width="26" height="${H}" fill="transparent"><title>${h}h: ${numero(Math.round(v))} com direto, ${numero(Math.round(b[h]))} sem direto</title></rect>${h % 3 === 0 ? `<text x="${x(h).toFixed(1)}" y="${H + 14}" fill="#9aa4b2" font-size="11" text-anchor="middle">${h}h</text>` : ''}`).join('')}</svg>`;
+}
+/** Compara cada dia de direto com os dias sem direto do mesmo dia da semana. [mapa] = dia → 24 horas; [dias] = dias com direto. */
+function efeitoDosDiretos(mapa, dias, hoje) {
+  const soma = v => v.reduce((a, b) => a + b, 0), dow = k => new Date(k + 'T12:00:00').getDay();
+  const media = l => Array.from({ length: 24 }, (_, h) => l.reduce((n, v) => n + v[h], 0) / l.length);
+  const sem = {}; Object.keys(mapa).filter(k => !dias.has(k) && k !== hoje).forEach(k => (sem[dow(k)] = sem[dow(k)] || []).push(mapa[k]));
+  const porDia = {};
+  [...dias].filter(k => mapa[k] && k !== hoje && sem[dow(k)]).forEach(k => {
+    const base = media(sem[dow(k)]), dif = mapa[k].map((v, h) => v - base[h]), pico = dif.indexOf(Math.max(...dif)), b = soma(base);
+    porDia[k] = { real: mapa[k], base, pct: b ? Math.round(100 * (soma(mapa[k]) - b) / b) : null, hora: dif[pico] > 0 ? pico : null, mais: Math.round(dif[pico]) };
+  });
+  const l = Object.values(porDia); if (!l.length) return { porDia, n: 0 };
+  const com = media(l.map(x => x.real)), base = media(l.map(x => x.base)), dif = com.map((v, h) => v - base[h]);
+  return { porDia, n: l.length, com, base, totalCom: soma(com), totalSem: soma(base), hora: dif.indexOf(Math.max(...dif)) };
+}
+
 /* ---------------------------- Idades e aniversários ---------------------------- */
 function exemploIdades() {
   const hoje = new Date();
@@ -365,6 +495,7 @@ async function abaIdades(alvo) {
         ${azulejo(d.mais_novo != null ? numero(d.mais_novo) : '—', 'Mais novo (anos)')}
         ${azulejo(d.mais_velho != null ? numero(d.mais_velho) : '—', 'Mais velho (anos)')}
       </div>`) +
+    cartao('Gráfico das idades', faixas.length ? barrasLista(faixas.map(f => ({ nome: f.faixa, n: f.contas })), totalContas) : '<p class="suave">Ainda ninguém escreveu a data de nascimento.</p>') +
     cartao('Tabela por idade', `<div class="tabela-rolar"><table class="tabela tabela-numeros">
       <tr><th>Idade</th><th class="direita">Contas</th><th class="direita">% das contas</th><th class="direita">Participações / conta</th><th class="direita">Prognósticos certos</th><th class="direita">Quiz certo</th><th class="direita">Dias ativos / conta</th></tr>
       ${faixas.map(f => `<tr><td><b>${esc(f.faixa)}</b></td><td class="direita">${numero(f.contas)}</td><td class="direita">${pct(f.contas, totalContas)}</td>
