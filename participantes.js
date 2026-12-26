@@ -452,10 +452,21 @@ function exemploIdades() {
   };
 }
 
+/** Quantos parabéns o servidor enviou para iPhones este ano. Sem resposta, a página mostra-se na mesma. */
+async function lerParabensIos() {
+  try {
+    const cab = { 'Content-Type': 'application/json' };
+    if (CFG.modo === 'email') cab['Authorization'] = 'Bearer ' + CFG.token;
+    const r = await fetch('https://ios.benficaindependente.app/api/push/agora', { method: 'POST', headers: cab, body: JSON.stringify({ gh: CFG.token, tipo: 'parabens' }), signal: AbortSignal.timeout(6000) });
+    const j = r.ok ? await r.json() : null;
+    return j && j.ano ? j : null;
+  } catch (e) { return null; }
+}
+
 async function abaIdades(alvo) {
   alvo.innerHTML = cartao('Idades e aniversários', '<p class="suave">A carregar…</p>');
-  let d;
-  try { carregar(true); d = CFG.modo === 'local' || !CFG.token ? exemploIdades() : await rpcAdmin('bi_admin_idades'); }
+  let d, ios = null;
+  try { carregar(true); [d, ios] = CFG.modo === 'local' || !CFG.token ? [exemploIdades(), { ano: 2026, total: 3 }] : await Promise.all([rpcAdmin('bi_admin_idades'), lerParabensIos()]); }
   catch (e) { alvo.innerHTML = cartao('Idades e aniversários', `<p class="erro">${esc(e.message)}</p><p class="suave">Se é a primeira vez, falta correr o ficheiro supabase-ranking.sql no Supabase.</p>`); return; }
   finally { carregar(false); }
   const faixas = d.faixas || [], totalContas = faixas.reduce((n, f) => n + Number(f.contas), 0) || 1;
@@ -506,13 +517,13 @@ async function abaIdades(alvo) {
         || '<tr><td colspan="7"><p class="suave">Ainda ninguém escreveu a data de nascimento.</p></td></tr>'}
     </table></div>`) +
     cartao('Aniversários', `${hoje.length ? `<p style="margin:0 0 12px">🎂 <b>Faz anos hoje:</b> ${hoje.map(a => `${esc(a.nome)} (${a.idade} anos)`).join(', ')}.</p>` : ''}
-      <p class="suave">Quem tem conta e escreveu a data recebe sozinho, <b>às 00h01 do dia de anos</b>, uma mensagem de parabéns da equipa do Benfica Independente (sempre sem som, para não acordar ninguém). Aqui vês quem faz anos nos próximos 30 dias, se quiseres juntar uma publicação ou um aviso.</p>
+      <p class="suave">Quem tem conta e escreveu a data recebe sozinho uma mensagem de parabéns da equipa do Benfica Independente: no Android <b>às 00h01</b>, sem som; no iPhone <b>às 9h</b>, se tiver os alertas ligados.${ios ? ` Parabéns enviados para iPhone em ${ios.ano}: <b>${numero(ios.total)}</b>. No Android é o telemóvel que os cria, por isso não dá para contar.` : ''} Aqui vês quem faz anos nos próximos 30 dias, se quiseres juntar uma publicação ou um aviso.</p>
       <div class="tabela-rolar"><table class="tabela"><tr><th>Dia</th><th>Aparece como</th><th class="direita">Idade que faz</th><th class="direita">Faltam</th></tr>
       ${(d.aniversarios || []).map(a => `<tr><td>${esc(dataDia(a.dia))}</td><td><b>${esc(a.nome)}</b></td><td class="direita">${numero(a.idade)}</td><td class="direita">${a.dias_ate === 0 ? '<span class="pilula ok">Hoje 🎂</span>' : a.dias_ate + (a.dias_ate === 1 ? ' dia' : ' dias')}</td></tr>`).join('')
         || '<tr><td colspan="4"><p class="suave">Ninguém faz anos nos próximos 30 dias.</p></td></tr>'}</table></div>`) +
     cartao('A mensagem que cada pessoa recebe', `<div class="mensagem" style="margin:0"><div class="mensagem-topo"><strong>🎂 Parabéns, João!</strong><span class="quando">00h01</span></div>
       <div>Hoje o dia é todo teu e, aqui no Benfica Independente, ninguém se esquece! Fazes 35 anos e ficamos mesmo contentes por te termos desse lado. Um abraço grande de toda a nossa equipa, e que venham muitas alegrias vermelhas. 🦅❤️</div></div>
-      <p class="suave" style="margin-top:10px">Há quatro textos diferentes, que se alternam de ano para ano, sempre com o nome e a idade da pessoa. A mensagem fica guardada no telemóvel: não passa por nenhum servidor.</p>`) +
+      <p class="suave" style="margin-top:10px">Há quatro textos diferentes, que se alternam de ano para ano, sempre com o nome e a idade da pessoa. O nome e a idade ficam sempre no telemóvel.</p>`) +
     cartao('Antiguidade de sócios (anos de sócio)', `<p class="suave">Mostra apenas as antiguidades que existem nas contas registadas, de forma automática.</p>${sociosHtml}`);
 }
 
