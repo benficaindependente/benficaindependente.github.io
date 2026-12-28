@@ -2468,7 +2468,7 @@ function prevSondagem(pergunta, opcoes, fecha, votos) {
       <div class="tm-mini">${numero(total)} ${total === 1 ? 'voto' : 'votos'} · votação terminada</div></div>`;
   return telemovel(`<div class="tm-seccao">Início — enquanto está aberta</div>${cartaoTopo}
       <div class="tm-mini" style="text-align:center">(a foto do BI e o "Feito por benfiquistas" ficam escondidos)</div>`,
-      'No topo do Início, no lugar da foto do BI' + (fim ? ` — até ${esc(fim)}` : ''))
+      'No topo do Início, no lugar da foto do BI' + (fim ? ` — até ${esc(fim)}` : ' — até alguém a fechar'))
     + telemovel(`<div class="tm-cartao tm-p tm-suave" style="text-align:center">Feito por benfiquistas</div>
       <div class="tm-seccao">Depois de terminar (48 horas)</div>${cartaoRes}`,
       'Resultado por baixo do "Feito por benfiquistas"; depois vai para o Histórico de sondagens (menu ⋮)');
@@ -2505,7 +2505,7 @@ async function novaSondagem() {
   const v = await formulario('Nova sondagem', [
     { nome: 'pergunta', etiqueta: 'Pergunta', tipo: 'text', dica: 'Ex.: Quem deve ser o titular na baliza?' },
     { nome: 'opcoes', etiqueta: 'Respostas (uma por linha, de 2 a 6)', tipo: 'textarea', dica: 'Sim\nNão' },
-    { nome: 'fecha', etiqueta: 'Termina no dia e hora', tipo: 'datetime-local' }
+    { nome: 'fecha', etiqueta: 'Termina no dia e hora (opcional: vazio = até alguém a fechar)', tipo: 'datetime-local' }
   ], {}, {
     textoGuardar: 'Enviar para aprovação',
     previsualizar: x => prevSondagem(x.pergunta, opcoesSondagem(x.opcoes), x.fecha),
@@ -2515,12 +2515,12 @@ async function novaSondagem() {
              <p class="suave">Confirma nas imagens abaixo se está tudo bem.${CFG.modo === 'local' ? ' <b>Modo de teste:</b> nada vai ser enviado.' : ''}</p>`,
       sim: 'Sim, enviar'
     }),
-    nota: (CFG.modo === 'local' ? '<b>Modo de teste:</b> podes experimentar e pré-visualizar, mas a sondagem não é enviada. Para publicar a sério entra com a tua conta.<br><br>' : '') + (TESTE ? 'A sondagem fica logo publicada.' : 'Só aparece na app depois de outro administrador aprovar.') + ' Enquanto está aberta fica no topo do Início, no lugar da foto do BI; quando termina, o resultado fica 48 horas por baixo do "Feito por benfiquistas" e depois vai para o "Histórico de sondagens" no menu ⋮. Cada telemóvel vota uma vez.',
+    nota: (CFG.modo === 'local' ? '<b>Modo de teste:</b> podes experimentar e pré-visualizar, mas a sondagem não é enviada. Para publicar a sério entra com a tua conta.<br><br>' : '') + (TESTE ? 'A sondagem fica logo publicada.' : 'Só aparece na app depois de outro administrador aprovar.') + ' <b>Sem dia e hora de fim, fica aberta até alguém carregar em Fechar votação.</b> Enquanto está aberta fica no topo do Início, no lugar da foto do BI; quando fecha, o resultado fica 48 horas por baixo do "Feito por benfiquistas" e depois vai para o "Histórico de sondagens" no menu ⋮. Cada telemóvel vota uma vez.',
     validar: x => {
       const o = String(x.opcoes || '').split('\n').map(t => t.trim()).filter(Boolean);
       if (!x.pergunta || x.pergunta.trim().length < 3) return 'Escreve a pergunta.';
       if (o.length < 2 || o.length > 6) return 'Põe entre 2 e 6 respostas, uma por linha.';
-      if (!x.fecha || new Date(x.fecha) <= new Date()) return 'Escolhe o dia e a hora em que termina (no futuro).';
+      if (x.fecha && new Date(x.fecha) <= new Date()) return 'A hora de fim tem de ser no futuro. Deixa vazio para ficar aberta até alguém a fechar.';
       return '';
     }
   });
@@ -2570,13 +2570,13 @@ function ecraVotacoes(alvo, modo) {
     const estado = s => {
       if (!s.aprovada_por) return '<span class="pilula espera">À espera de aprovação</span>';
       const fim = s.fecha ? new Date(s.fecha).getTime() : 0, agora = Date.now();
-      if (!s.fechada && fim > agora) return '<span class="pilula ok">Aberta · no topo do Início</span>';
+      if (!s.fechada && (!fim || fim > agora)) return '<span class="pilula ok">Aberta · no topo do Início</span>';
       const horas = s.fotos ? 24 : 48;
       if (fim && agora < fim + horas * 3600e3) return `<span class="pilula ok">Terminada · resultado no Início até ${esc(dataCurta(new Date(fim + horas * 3600e3).toISOString()))}</span>`;
       return '<span class="pilula">No histórico (menu ⋮ da app)</span>';
     };
     const lista = modo === 'fotos' ? sond.filter(s => s.fotos) : sond.filter(s => !s.fotos);
-    let html = modo === 'mvp' ? '' : cartao(modo === 'fotos' ? 'Sondagens com fotos' : 'Sondagens simples', `<p class="suave">Enquanto está aberta, a sondagem aparece no topo do Início da app, no lugar da foto do BI (várias ficam empilhadas). Quando termina, o resultado fica 48 horas por baixo do "Feito por benfiquistas" e depois passa para o "Histórico de sondagens" (menu ⋮ da app). Um voto por telemóvel.</p>
+    let html = modo === 'mvp' ? '' : cartao(modo === 'fotos' ? 'Sondagens com fotos' : 'Sondagens simples', `<p class="suave">Enquanto está aberta, a sondagem aparece no topo do Início da app, no lugar da foto do BI (várias ficam empilhadas). Fica aberta até à hora de fim ou, se não tiver, até alguém carregar em <b>Fechar votação</b>. Depois de fechada, o resultado fica 48 horas por baixo do "Feito por benfiquistas" e depois passa para o "Histórico de sondagens" (menu ⋮ da app). Um voto por telemóvel.</p>
       ${lista.length ? lista.map(s => `<div class="sondagem">
         <div class="linha-acoes" style="justify-content:space-between"><b>${esc(s.pergunta)}</b> ${estado(s)}</div>
         <div class="mini">Criada por ${esc(s.criada_por)} · ${esc(dataCurta(s.criada))}${s.aprovada_por ? ` · aprovada por ${esc(s.aprovada_por)}` : ''}${s.fecha ? ` · fecha ${esc(dataCurta(s.fecha))}` : ''}</div>
@@ -2619,7 +2619,7 @@ function ecraVotacoes(alvo, modo) {
     $$('[data-aprovar-s]', alvo).forEach(b => b.addEventListener('click', async () => {
       const x = sondPorId(b.dataset.aprovarS);
       const ok = await perguntar('Aprovar e publicar?',
-        `<p>Com a tua aprovação a sondagem <b>aparece logo no topo do Início</b> da app${x.fecha ? ` e fica aberta até <b>${esc(fimTexto(x.fecha))}</b>` : ''}.</p>
+        `<p>Com a tua aprovação a sondagem <b>aparece logo no topo do Início</b> da app${x.fecha ? ` e fica aberta até <b>${esc(fimTexto(x.fecha))}</b>` : ' e fica aberta até alguém a fechar'}.</p>
          <div class="prev-pequena">${prevDe(x)}</div>`, 'Sim, publicar', 'Cancelar');
       if (ok) {
         await acao('bi_admin_sondagem_aprovar', b.dataset.aprovarS, 'Aprovada: já está na app.');
@@ -3350,17 +3350,14 @@ function ecraEmissao(alvo) {
     } finally { carregar(false); }
 
     const escolhidas = (perguntas || []).filter(p => p.estado === 'escolhida' || p.estado === 'nova').slice(0, 12);
-    const sondAtiva = (sondagens || []).find(s => s.aprovada_por && !s.fechada) || (sondagens || [])[0];
+    const sondAtiva = (sondagens || []).find(s => s.aprovada_por && !s.fechada && (!s.fecha || new Date(s.fecha) > new Date())) || (sondagens || [])[0];
     const hdjAtivo = (hdjs || [])[0];
     const quadro = ler('quadro') || {};
 
     const sondHtml = sondAtiva ? (() => {
-      const opcoes = sondAtiva.opcoes || [];
-      const tot = opcoes.reduce((n, o) => n + Number(o.votos || 0), 0);
-      return `<p style="margin:0 0 8px"><b>${esc(sondAtiva.pergunta)}</b> <span class="pilula ${sondAtiva.fechada ? '' : 'ok'}">${sondAtiva.fechada ? 'Fechada' : 'Ativa'}</span></p>
-        ${opcoes.map(o => `<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;font-size:13px"><span>${esc(o.texto)}</span><b>${numero(o.votos)} (${pct(o.votos, tot)})</b></div>
-          <div class="objetivo-barra" style="margin:2px 0 0"><i style="width:${tot ? Math.round(100 * o.votos / tot) : 0}%"></i></div></div>`).join('')}
-        <p class="mini" style="margin:8px 0 0">Total: ${numero(tot)} votos</p>`;
+      const aberta = !sondAtiva.fechada && (!sondAtiva.fecha || new Date(sondAtiva.fecha) > new Date());
+      return `<p style="margin:0 0 8px"><b>${esc(sondAtiva.pergunta)}</b> <span class="pilula ${aberta ? 'ok' : ''}">${aberta ? 'Ativa' : 'Fechada'}</span></p>
+        ${barrasVotos(sondAtiva.opcoes || [], sondAtiva.votos || [])}`;
     })() : '<p class="suave">Sem sondagens criadas.</p>';
 
     const pergHtml = escolhidas.length ? escolhidas.map(p => `<div class="sondagem">

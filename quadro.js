@@ -1643,7 +1643,7 @@ function prevSondagemFotos(pergunta, jog, fecha, votos) {
   return telemovel(`<div class="tm-seccao">Início — enquanto está aberta</div>
       <div class="tm-cartao tm-p"><div class="tm-etiqueta">SONDAGEM DO BI · VOTA</div><b class="tm-grande">${esc(pergunta || 'A tua pergunta')}</b>
       ${grelha(false)}<div class="tm-mini">Toca na foto para votar.${fim ? ` Termina a ${esc(fim)}.` : ''}</div></div>`,
-      'No topo do Início, no lugar do "Quem somos"' + (fim ? ` — até ${esc(fim)}` : ''))
+      'No topo do Início, no lugar do "Quem somos"' + (fim ? ` — até ${esc(fim)}` : ' — até alguém a fechar'))
     + telemovel(`<div class="tm-seccao">Depois de terminar (1 dia)</div>
       <div class="tm-cartao tm-p"><div class="tm-etiqueta">RESULTADO DA SONDAGEM</div><b class="tm-grande">${esc(pergunta || 'A tua pergunta')}</b>
       ${grelha(true)}<div class="tm-mini">${numero(total)} ${total === 1 ? 'voto' : 'votos'} · votação terminada</div></div>`,
@@ -1656,7 +1656,7 @@ async function novaSondagemFotos() {
   const v = await formulario('Nova sondagem com fotos', [
     { nome: 'pergunta', etiqueta: 'Pergunta', tipo: 'text', dica: 'Ex.: Quem foi o melhor em novembro?' },
     { nome: 'jogadores', etiqueta: 'Jogadores (escolhe de 2 a 4)', tipo: 'jogadores' },
-    { nome: 'fecha', etiqueta: 'Termina no dia e hora', tipo: 'datetime-local' }
+    { nome: 'fecha', etiqueta: 'Termina no dia e hora (opcional: vazio = até alguém a fechar)', tipo: 'datetime-local' }
   ], {}, {
     textoGuardar: 'Enviar para aprovação',
     aoAbrir: fundo => montarEscolhaJogadores(fundo, lista, l => { escolhidos = l; }),
@@ -1668,11 +1668,11 @@ async function novaSondagemFotos() {
       sim: 'Sim, enviar'
     }),
     nota: (CFG.modo === 'local' ? '<b>Modo de teste:</b> podes experimentar e pré-visualizar, mas a sondagem não é enviada.<br><br>' : '') +
-      'Escolhe até 4 jogadores: na app aparece a foto e o nome de cada um e vota-se tocando na foto. Enquanto está aberta fica no topo do Início, no lugar do "Quem somos"; quando termina, o resultado fica <b>1 dia</b> no Início e depois vai para o "Histórico de sondagens" (menu ⋮). Precisa da aprovação de outro administrador.',
+      'Escolhe até 4 jogadores: na app aparece a foto e o nome de cada um e vota-se tocando na foto. <b>Sem dia e hora de fim, fica aberta até alguém carregar em Fechar votação.</b> Enquanto está aberta fica no topo do Início, no lugar do "Quem somos"; quando fecha, o resultado fica <b>1 dia</b> no Início e depois vai para o "Histórico de sondagens" (menu ⋮). Precisa da aprovação de outro administrador.',
     validar: x => {
       if (!x.pergunta || x.pergunta.trim().length < 3) return 'Escreve a pergunta.';
       if (escolhidos.length < 2 || escolhidos.length > 4) return 'Escolhe entre 2 e 4 jogadores.';
-      if (!x.fecha || new Date(x.fecha) <= new Date()) return 'Escolhe o dia e a hora em que termina (no futuro).';
+      if (x.fecha && new Date(x.fecha) <= new Date()) return 'A hora de fim tem de ser no futuro. Deixa vazio para ficar aberta até alguém a fechar.';
       return '';
     }
   });
@@ -1685,7 +1685,7 @@ async function novaSondagemFotos() {
     carregar(true);
     await rpcAdmin('bi_admin_sondagem_fotos_criar', {
       p_pergunta: v.pergunta, p_opcoes: escolhidos.map(j => j.nome.slice(0, 80)), p_fotos: escolhidos.map(j => j.foto || ''),
-      p_fecha: new Date(v.fecha).toISOString()
+      p_fecha: v.fecha ? new Date(v.fecha).toISOString() : null
     });
     aviso(TESTE ? 'Sondagem publicada.' : 'Sondagem enviada. Falta a aprovação de outro administrador.');
   } catch (e) { aviso(e.message, true); } finally { carregar(false); }
