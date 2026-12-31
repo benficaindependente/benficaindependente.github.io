@@ -3,7 +3,7 @@
    - Prognósticos (resultado + nome + comentário):
      quantas pessoas acertaram e quem foi (nomes e comentários só para administradores).
      Os prognósticos desaparecem 5 dias depois de o jogo ser contado (30 dias se ninguém o fechar).
-   - Perguntas ao programa: ler, marcar as escolhidas e apagar.
+   - Perguntas ao programa: filtrar, ler, marcar as escolhidas e apagar (uma ou várias).
    - Quiz: as perguntas criadas pelo agente e quando cada uma sai
      (enviar agora, planear uma data, ou envio automático X vezes por semana).
    Carregado antes do app.js.
@@ -266,18 +266,7 @@ function ecraParticipacao(alvo, quais) {
           ${j.resultado ? '' : `<button class="botao pequeno" data-fechar-jogo="${i}">🏁 Fechar à mão</button>`}
         </div></div>`).join('') : '<p class="suave">Ainda não há participações (ou já desapareceram).</p>'}`);
 
-    const novas = perguntas.filter(p => p.estado === 'nova').length;
-    if (quais === 'perguntas') html += cartao('Perguntas ao programa', `<p class="suave">Perguntas e sugestões dos adeptos para o próximo direto. Marca as que vais usar (ficam no topo) e apaga o que não serve. Desaparecem sozinhas ao fim de 30 dias. <b>${novas}</b> por ler.</p>
-      ${perguntas.length ? perguntas.map(p => `<div class="sondagem">
-        <div class="linha-acoes" style="justify-content:space-between"><b>${esc(p.nome)}</b>
-          <span class="pilula ${p.estado === 'escolhida' ? 'ok' : p.estado === 'nova' ? 'espera' : ''}">${p.estado === 'escolhida' ? 'Escolhida' : p.estado === 'lida' ? 'Lida' : 'Nova'}</span></div>
-        <div>${esc(p.texto)}</div><div class="mini">${esc(dataCurta(p.quando))}</div>
-        <div class="linha-acoes">
-          <button class="botao pequeno ${p.estado === 'escolhida' ? '' : 'principal'}" data-pe="${p.id}|${p.estado === 'escolhida' ? 'lida' : 'escolhida'}">${p.estado === 'escolhida' ? 'Tirar das escolhidas' : '⭐ Escolher para o direto'}</button>
-          ${p.estado === 'nova' ? `<button class="botao pequeno" data-pe="${p.id}|lida">Marcar como lida</button>` : ''}
-          <button class="botao pequeno perigo" data-pe="${p.id}|apagar">Apagar</button>
-        </div></div>`).join('') : '<p class="suave">Ainda não há perguntas.</p>'}`);
-
+    if (quais === 'perguntas') { desenharPerguntas(alvo, perguntas); return; }
     if (quais === 'quiz') html += cartaoQuiz(quiz, envioQuiz);
     alvo.innerHTML = html;
 
@@ -390,14 +379,158 @@ function ecraParticipacao(alvo, quais) {
 
     $$('[data-prog]', alvo).forEach(b => b.addEventListener('click', () => verPrognosticos(jogos[b.dataset.prog])));
     $$('[data-fechar-jogo]', alvo).forEach(b => b.addEventListener('click', () => fecharJogoAMao(jogos[b.dataset.fecharJogo])));
-    $$('[data-pe]', alvo).forEach(b => b.addEventListener('click', async () => {
-      const [id, estado] = b.dataset.pe.split('|');
-      if (estado === 'apagar' && !confirm('Apagar esta pergunta?')) return;
-      try { carregar(true); await rpcAdmin('bi_admin_pergunta_estado', { p_id: Number(id), p_estado: estado }); }
-      catch (e) { aviso(e.message, true); } finally { carregar(false); }
-      redesenhar();
-    }));
   })();
+}
+
+/* ---------------------------- Perguntas ao programa ---------------------------- */
+let PERG_FILTRO = { estado: 'todas', de: '', ate: '' };
+const PERG_SEL = new Set();   // ids das perguntas selecionadas
+
+/** "Enviada quarta-feira, 31/12/2026 às 14:05": o dia da semana ajuda a ver para que programa foi. */
+function perguntaEnviada(iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d.getTime())) return '';
+  const dia = d.toLocaleDateString('pt-PT', { weekday: 'long' });
+  const data = d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return `Enviada ${dia}, ${data} às ${d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** Dia no fuso de quem está a ver, como o campo de data o escreve (2026-12-31). */
+function perguntaDia(iso) {
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Muda o estado (ou apaga) várias perguntas, poucas de cada vez. Devolve quantas falharam. */
+async function perguntasMudar(ids, estado) {
+  const fila = ids.slice();
+  let falhas = 0, erro = '';
+  const trabalhar = async () => {
+    while (fila.length) {
+      const id = fila.shift();
+      try { await rpcAdmin('bi_admin_pergunta_estado', { p_id: Number(id), p_estado: estado }); }
+      catch (e) { falhas++; erro = e.message || String(e); }
+    }
+  };
+  await Promise.all([1, 2, 3, 4].map(trabalhar));
+  return { falhas, erro };
+}
+
+function desenharPerguntas(alvo, perguntas) {
+  const f = PERG_FILTRO;
+  const noDia = perguntas.filter(p => {
+    const dia = perguntaDia(p.quando);
+    return (!f.de || dia >= f.de) && (!f.ate || dia <= f.ate);
+  });
+  const lista = f.estado === 'todas' ? noDia : noDia.filter(p => p.estado === f.estado);
+  // Só fica selecionado o que está à vista: nunca se apaga uma pergunta escondida por um filtro.
+  const visiveis = new Set(lista.map(p => Number(p.id)));
+  [...PERG_SEL].forEach(id => { if (!visiveis.has(id)) PERG_SEL.delete(id); });
+
+  const porLer = lista.filter(p => p.estado === 'nova');
+  const total = perguntas.filter(p => p.estado === 'nova').length;
+  const filtrado = f.estado !== 'todas' || f.de || f.ate;
+  const conta = e => e === 'todas' ? noDia.length : noDia.filter(p => p.estado === e).length;
+  const estados = [['todas', 'Todas'], ['nova', 'Por ler'], ['lida', 'Vistas'], ['escolhida', 'Escolhidas']];
+
+  const filtros = `<div class="linha-acoes" style="justify-content:flex-start;margin:10px 0">
+      ${estados.map(([id, nome]) => `<button type="button" class="botao pequeno ${f.estado === id ? 'principal' : ''}" data-pf="${id}">${nome} (${conta(id)})</button>`).join('')}
+    </div>
+    <div class="linha-acoes" style="justify-content:flex-start;align-items:center;margin:10px 0">
+      <label class="mini" style="display:flex;align-items:center;gap:8px;margin:0">De<input type="date" data-pf-de value="${esc(f.de)}" max="${esc(f.ate)}" style="width:auto;min-width:0;max-width:156px;padding-left:8px;padding-right:8px"></label>
+      <label class="mini" style="display:flex;align-items:center;gap:8px;margin:0">Até<input type="date" data-pf-ate value="${esc(f.ate)}" min="${esc(f.de)}" style="width:auto;min-width:0;max-width:156px;padding-left:8px;padding-right:8px"></label>
+      ${filtrado ? '<button type="button" class="botao pequeno" data-pf-limpar>Limpar filtros</button>' : ''}
+    </div>`;
+
+  const barra = lista.length ? `<div class="linha-acoes" style="justify-content:space-between;align-items:center;margin:10px 0">
+      <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer"><input type="checkbox" data-ps-todas style="width:20px;height:20px;margin:0"> <span data-ps-conta></span></label>
+      <span class="linha-acoes">
+        <button type="button" class="botao pequeno" data-ps-lidas>Marcar como lidas</button>
+        <button type="button" class="botao pequeno perigo" data-ps-apagar>Apagar selecionadas</button>
+        ${porLer.length ? `<button type="button" class="botao pequeno" data-ps-tudo-lido>Marcar todas como lidas (${porLer.length})</button>` : ''}
+      </span>
+    </div>` : '';
+
+  const cartoes = lista.map(p => `<div class="sondagem">
+      <div class="linha-acoes" style="justify-content:space-between;align-items:center">
+        <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer"><input type="checkbox" data-ps="${Number(p.id)}" ${PERG_SEL.has(Number(p.id)) ? 'checked' : ''} aria-label="Selecionar a pergunta de ${esc(p.nome)}" style="width:20px;height:20px;margin:0"> <b>${esc(p.nome)}</b></label>
+        <span class="pilula ${p.estado === 'escolhida' ? 'ok' : p.estado === 'nova' ? 'espera' : ''}">${p.estado === 'escolhida' ? 'Escolhida' : p.estado === 'lida' ? 'Lida' : 'Nova'}</span></div>
+      <div class="mini">${esc(perguntaEnviada(p.quando))}</div>
+      <div style="margin:6px 0">${esc(p.texto)}</div>
+      <div class="linha-acoes">
+        <button class="botao pequeno ${p.estado === 'escolhida' ? '' : 'principal'}" data-pe="${Number(p.id)}|${p.estado === 'escolhida' ? 'lida' : 'escolhida'}">${p.estado === 'escolhida' ? 'Tirar das escolhidas' : '⭐ Escolher para o direto'}</button>
+        ${p.estado === 'nova' ? `<button class="botao pequeno" data-pe="${Number(p.id)}|lida">Marcar como lida</button>` : ''}
+        <button class="botao pequeno perigo" data-pe="${Number(p.id)}|apagar">Apagar</button>
+      </div></div>`).join('');
+
+  alvo.innerHTML = cartao('Perguntas ao programa', `<p class="suave">Perguntas e sugestões dos adeptos para o próximo direto. Marca as que vais usar e apaga o que não serve. Desaparecem sozinhas ao fim de 30 dias. <b>${total}</b> por ler.</p>
+    ${perguntas.length ? filtros + barra + (cartoes || '<p class="suave">Nenhuma pergunta com estes filtros.</p>') : '<p class="suave">Ainda não há perguntas.</p>'}`);
+
+  const outraVez = () => desenharPerguntas(alvo, perguntas);
+  const fazer = async (ids, estado, feito) => {
+    if (!ids.length) return;
+    let r = { falhas: 0, erro: '' }, nova = perguntas;
+    try {
+      carregar(true);
+      r = await perguntasMudar(ids, estado);
+      nova = await rpcAdmin('bi_admin_perguntas');
+    } catch (e) { r.falhas = r.falhas || ids.length; r.erro = r.erro || e.message || String(e); }
+    finally { carregar(false); }
+    if (r.falhas) aviso(ids.length === 1 ? r.erro : `Não consegui em ${r.falhas} de ${ids.length}: ${r.erro}`, true);
+    else { ids.forEach(id => PERG_SEL.delete(Number(id))); if (feito) aviso(feito); }
+    if (alvo.isConnected) desenharPerguntas(alvo, nova || []);
+  };
+
+  $$('[data-pf]', alvo).forEach(b => b.addEventListener('click', () => { f.estado = b.dataset.pf; outraVez(); }));
+  [['de', '[data-pf-de]'], ['ate', '[data-pf-ate]']].forEach(([k, s]) => {
+    const el = $(s, alvo);
+    if (el) el.addEventListener('change', () => { f[k] = el.value; outraVez(); });
+  });
+  const limpar = $('[data-pf-limpar]', alvo);
+  if (limpar) limpar.addEventListener('click', () => { PERG_FILTRO = { estado: 'todas', de: '', ate: '' }; outraVez(); });
+
+  $$('[data-pe]', alvo).forEach(b => b.addEventListener('click', async () => {
+    const [id, estado] = b.dataset.pe.split('|');
+    if (estado === 'apagar' && !confirm('Apagar esta pergunta?')) return;
+    await fazer([Number(id)], estado);
+  }));
+
+  // Seleção: só mexe nos números e nos botões, sem voltar a desenhar a lista.
+  const todas = $('[data-ps-todas]', alvo);
+  if (!todas) return;
+  const bLidas = $('[data-ps-lidas]', alvo), bApagar = $('[data-ps-apagar]', alvo), bTudo = $('[data-ps-tudo-lido]', alvo);
+  const contar = () => {
+    const n = PERG_SEL.size;
+    todas.checked = n === lista.length;
+    todas.indeterminate = n > 0 && n < lista.length;
+    $('[data-ps-conta]', alvo).textContent = n ? `${n} ${n === 1 ? 'selecionada' : 'selecionadas'}` : `Selecionar todas (${lista.length})`;
+    bLidas.classList.toggle('escondido', !lista.some(p => p.estado === 'nova' && PERG_SEL.has(Number(p.id))));
+    bApagar.classList.toggle('escondido', !n);
+  };
+  todas.addEventListener('change', () => {
+    lista.forEach(p => todas.checked ? PERG_SEL.add(Number(p.id)) : PERG_SEL.delete(Number(p.id)));
+    $$('[data-ps]', alvo).forEach(c => { c.checked = todas.checked; });
+    contar();
+  });
+  $$('[data-ps]', alvo).forEach(c => c.addEventListener('change', () => {
+    if (c.checked) PERG_SEL.add(Number(c.dataset.ps)); else PERG_SEL.delete(Number(c.dataset.ps));
+    contar();
+  }));
+  const lidasDe = l => l.map(p => Number(p.id));
+  // As escolhidas para o direto ficam como estão: marcar como lida tirava-lhes a estrela.
+  bLidas.addEventListener('click', () => {
+    const ids = lidasDe(porLer.filter(p => PERG_SEL.has(Number(p.id))));
+    fazer(ids, 'lida', ids.length === 1 ? 'Marcada como lida.' : `${ids.length} marcadas como lidas.`);
+  });
+  if (bTudo) bTudo.addEventListener('click', () => fazer(lidasDe(porLer), 'lida', porLer.length === 1 ? 'Marcada como lida.' : `${porLer.length} marcadas como lidas.`));
+  bApagar.addEventListener('click', async () => {
+    const ids = [...PERG_SEL], n = ids.length;
+    const escolhidas = lista.filter(p => p.estado === 'escolhida' && PERG_SEL.has(Number(p.id))).length;
+    const ok = await perguntar(n === 1 ? 'Apagar 1 pergunta?' : `Apagar ${n} perguntas?`,
+      `<p>Não dá para as recuperar depois.${escolhidas ? ` <b>${escolhidas}</b> ${escolhidas === 1 ? 'está escolhida' : 'estão escolhidas'} para o direto.` : ''}</p>`, 'Apagar', 'Cancelar');
+    if (ok) fazer(ids, 'apagar', n === 1 ? 'Pergunta apagada.' : `${n} perguntas apagadas.`);
+  });
+  contar();
 }
 
 /* Jogos com prognósticos sem resultado há mais de um dia (contado desde o último prognóstico). */

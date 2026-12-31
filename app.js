@@ -3373,6 +3373,7 @@ function ecraEmissao(alvo) {
     const pergHtml = escolhidas.length ? escolhidas.map(p => `<div class="sondagem">
       <div class="linha-acoes" style="justify-content:space-between"><b>${esc(p.nome)}</b>
         <span class="pilula ${p.estado === 'escolhida' ? 'ok' : 'espera'}">${p.estado === 'escolhida' ? '⭐ Escolhida' : 'Nova'}</span></div>
+      <div class="mini">${esc(perguntaEnviada(p.quando))}</div>
       <div style="margin:4px 0">${esc(p.texto)}</div>
       <button type="button" class="botao pequeno fantasma" data-em-lida="${Number(p.id)}">Marcar como lida</button>
     </div>`).join('') : '<p class="suave">Sem perguntas escolhidas ou novas.</p>';
