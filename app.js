@@ -2442,6 +2442,15 @@ function barrasVotos(opcoes, votos, votantes) {
   }).join('') + (votantes === undefined ? `<div class="mini">${numero(total)} ${total === 1 ? 'voto' : 'votos'}</div>` : '');
 }
 
+/** Homem do jogo: a parte de cada jogador em todos os pontos (somam 100%). */
+function barrasMvp(votos) {
+  const soma = votos.reduce((a, t) => a + t.n, 0) || 1;
+  return votos.map((t, i) => {
+    const p = t.pct ?? Math.round(t.n / soma * 100);
+    return `<div class="voto-linha"><div class="voto-barra" style="width:${p}%"></div><span>${esc((['🥇 ', '🥈 ', '🥉 '][i] || '') + t.jogador)}</span><b>${p}% <span class="mini">(${numero(t.pontos ?? t.n * 2)} pts)</span></b></div>`;
+  }).join('');
+}
+
 /** Data como a app a mostra: "18 nov às 21h30". */
 function fimTexto(d) {
   const x = new Date(d);
@@ -2595,11 +2604,11 @@ function ecraVotacoes(alvo, modo) {
     const hdjEstado = j => j.fechado
       ? `<span class="pilula">Terminada ${esc(dataCurta(j.fechado))}${j.por ? ' por ' + esc(j.por) : ''}</span>`
       : hdjAberta(j) ? '<span class="pilula ok">Aberta · a decorrer na app</span>' : '<span class="pilula">Terminada (48 horas)</span>';
-    if (modo === 'mvp') html += cartao('Homem do jogo (MVP)', `<p class="suave">Automático: quando o jogo da equipa principal acaba, a votação abre na app (no Início e no ecrã do jogo) e fecha sozinha ao fim de 48 horas. Cada pessoa escolhe 3 jogadores. Se estás a fazer o direto, podes <b>terminá-la já</b> com o botão abaixo: a app deixa de aceitar votos e mostra logo o pódio com os 3 mais votados, com percentagem e número de votos. O resultado fica 24 horas no Início e depois só na ficha do jogo. Os pontos do MVP saem logo a seguir, em cerca de 10 minutos.</p>
+    if (modo === 'mvp') html += cartao('Homem do jogo (MVP)', `<p class="suave">Automático: quando o jogo da equipa principal acaba, a votação abre na app (no Início e no ecrã do jogo) e fecha sozinha ao fim de 48 horas. Cada pessoa escolhe 3 jogadores por ordem: o 1.º vale 3 pontos, o 2.º vale 2 e o 3.º vale 1. Se estás a fazer o direto, podes <b>terminá-la já</b> com o botão abaixo: a app deixa de aceitar votos e mostra logo o pódio com os 3 primeiros, com percentagem e pontos. O resultado fica 24 horas no Início e depois só na ficha do jogo. Os pontos do MVP saem logo a seguir, em cerca de 10 minutos.</p>
       ${hdj.length ? hdj.map(j => `<div class="sondagem">
           <div class="linha-acoes" style="justify-content:space-between"><b>${esc(j.titulo || j.jogo)}</b> ${hdjEstado(j)}</div>
           <div class="mini">${numero(j.total)} ${j.total == 1 ? 'votante' : 'votantes'}${j.ultimo ? ` · último registo ${esc(dataCurta(j.ultimo))}` : ''}</div>
-          ${barrasVotos((j.votos || []).map((t, i) => (['🥇 ', '🥈 ', '🥉 '][i] || '') + t.jogador), (j.votos || []).map(t => t.n), Number(j.total) || 0)}
+          ${barrasMvp(j.votos || [])}
           ${hdjAberta(j) ? `<div class="linha-acoes"><button class="botao pequeno principal" data-fechar-hdj="${esc(j.jogo)}" data-titulo="${esc(j.titulo || j.jogo)}">🏁 Terminar votação agora</button></div>` : ''}</div>`).join('')
         : '<p class="suave">Ainda não houve votações. O jogo aparece aqui assim que acabar e a votação abrir na app.</p>'}`);
     alvo.innerHTML = html;
@@ -3356,7 +3365,8 @@ function ecraEmissao(alvo) {
 
     const sondHtml = sondAtiva ? (() => {
       const aberta = !sondAtiva.fechada && (!sondAtiva.fecha || new Date(sondAtiva.fecha) > new Date());
-      return `<p style="margin:0 0 8px"><b>${esc(sondAtiva.pergunta)}</b> <span class="pilula ${aberta ? 'ok' : ''}">${aberta ? 'Ativa' : 'Fechada'}</span></p>
+      const porAprovar = aberta && !sondAtiva.aprovada_por;
+      return `<p style="margin:0 0 8px"><b>${esc(sondAtiva.pergunta)}</b> <span class="pilula ${porAprovar ? 'espera' : aberta ? 'ok' : ''}">${porAprovar ? 'À espera de aprovação' : aberta ? 'Ativa' : 'Fechada'}</span></p>
         ${barrasVotos(sondAtiva.opcoes || [], sondAtiva.votos || [])}`;
     })() : '<p class="suave">Sem sondagens criadas.</p>';
 
@@ -3517,7 +3527,7 @@ ECRAS = [
   { chave: 'quiz', nome: 'Quiz', grupo: 'adeptos', desenhar: ecraQuiz },
   { chave: 'mvp', nome: 'MVP', grupo: 'adeptos', desenhar: a => ecraVotacoes(a, 'mvp') },
   { chave: 'a_rankings', nome: 'Rankings', grupo: 'adeptos', desenhar: ecraAdeptosRankings },
-  { chave: 'prognosticos', nome: 'Prognósticos (V71)', grupo: 'adeptos', desenhar: ecraPrognosticos },
+  { chave: 'prognosticos', nome: 'Prognósticos', grupo: 'adeptos', desenhar: ecraPrognosticos },
   // 📊 Estatísticas
   { chave: 'a_quem', nome: 'Utilizadores', grupo: 'numeros', desenhar: ecraAdeptosQuem },
   { chave: 'a_resumo', nome: 'Instalações', grupo: 'numeros', desenhar: ecraAdeptosResumo },
