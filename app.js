@@ -2542,8 +2542,9 @@ async function novaSondagem() {
   try {
     carregar(true);
     await rpcAdmin('bi_admin_sondagem_criar', { p_pergunta: v.pergunta, p_opcoes: opcoes, p_fecha: v.fecha ? new Date(v.fecha).toISOString() : null });
-    if (TESTE) enviarPush('sondagem', 'Nova sondagem do BI', v.pergunta, 'sondagem_' + Date.now());
-    aviso(TESTE ? 'Sondagem publicada.' : 'Sondagem enviada. Falta a aprovação de outro administrador.');
+    // O aviso sai sozinho 20 minutos depois (marcado no servidor), para não irem todos ao Supabase ao mesmo tempo.
+    if (TESTE) enviarPushIos('sondagem', 'nova');
+    aviso(TESTE ? 'Sondagem publicada: já está na app. O aviso sai daqui a 20 minutos.' : 'Sondagem enviada. Falta a aprovação de outro administrador.');
   } catch (e) { aviso(e.message, true); } finally { carregar(false); }
   if (ECRAS_ATIVO === 'sondagens') redesenhar();
 }
@@ -2628,11 +2629,11 @@ function ecraVotacoes(alvo, modo) {
     $$('[data-aprovar-s]', alvo).forEach(b => b.addEventListener('click', async () => {
       const x = sondPorId(b.dataset.aprovarS);
       const ok = await perguntar('Aprovar e publicar?',
-        `<p>Com a tua aprovação a sondagem <b>aparece logo no topo do Início</b> da app${x.fecha ? ` e fica aberta até <b>${esc(fimTexto(x.fecha))}</b>` : ' e fica aberta até alguém a fechar'}.</p>
+        `<p>Com a tua aprovação a sondagem <b>aparece logo no topo do Início</b> da app${x.fecha ? ` e fica aberta até <b>${esc(fimTexto(x.fecha))}</b>` : ' e fica aberta até alguém a fechar'}. O aviso chega aos telemóveis cerca de 20 minutos depois.</p>
          <div class="prev-pequena">${prevDe(x)}</div>`, 'Sim, publicar', 'Cancelar');
       if (ok) {
-        await acao('bi_admin_sondagem_aprovar', b.dataset.aprovarS, 'Aprovada: já está na app.');
-        enviarPush('sondagem', 'Nova sondagem do BI', x.pergunta, x.id);
+        await acao('bi_admin_sondagem_aprovar', b.dataset.aprovarS, 'Aprovada: já está na app. O aviso sai daqui a 20 minutos.');
+        enviarPushIos('sondagem', x.id);
       }
     }));
     $$('[data-fechar-hdj]', alvo).forEach(b => b.addEventListener('click', async () => {

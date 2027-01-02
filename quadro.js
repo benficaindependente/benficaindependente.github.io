@@ -1687,7 +1687,8 @@ async function novaSondagemFotos() {
       p_pergunta: v.pergunta, p_opcoes: escolhidos.map(j => j.nome.slice(0, 80)), p_fotos: escolhidos.map(j => j.foto || ''),
       p_fecha: v.fecha ? new Date(v.fecha).toISOString() : null
     });
-    aviso(TESTE ? 'Sondagem publicada.' : 'Sondagem enviada. Falta a aprovação de outro administrador.');
+    if (TESTE) enviarPushIos('sondagem', 'nova');
+    aviso(TESTE ? 'Sondagem publicada: já está na app. O aviso sai daqui a 20 minutos.' : 'Sondagem enviada. Falta a aprovação de outro administrador.');
   } catch (e) { aviso(e.message, true); } finally { carregar(false); }
   if (ECRAS_ATIVO === 'sondagens' || ECRAS_ATIVO === 'votacoes') redesenhar();
 }
